@@ -1,23 +1,26 @@
+using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Windows.Forms;
 
 namespace SyiOverlay;
 
 internal static class Theme
 {
-    // «Артбук»: тёплая бумага, фиолетовые акценты, тонкие линии
-    public static readonly Color Bg = Color.FromArgb(247, 244, 239);
-    public static readonly Color Panel = Color.FromArgb(239, 234, 243);
-    public static readonly Color Panel2 = Color.FromArgb(255, 255, 255);
-    public static readonly Color Hover = Color.FromArgb(242, 236, 247);
-    public static readonly Color Selected = Color.FromArgb(230, 218, 243);
-    public static readonly Color Line = Color.FromArgb(216, 208, 227);
-    public static readonly Color Text = Color.FromArgb(31, 27, 36);
-    public static readonly Color Muted = Color.FromArgb(110, 102, 121);
-    public static readonly Color Dim = Color.FromArgb(154, 147, 166);
-    public static readonly Color Accent = Color.FromArgb(106, 75, 147);
-    public static readonly Color AccentSoft = Color.FromArgb(138, 95, 168);
-    public static readonly Color Star = Color.FromArgb(195, 154, 62);
+    // бумага артбука
+    public static readonly Color Bg = Color.FromArgb(246, 243, 238);
+    public static readonly Color Paper = Color.FromArgb(246, 243, 238);
+    public static readonly Color Ink = Color.FromArgb(23, 21, 26);
+    public static readonly Color Muted = Color.FromArgb(109, 104, 117);
+    public static readonly Color Faint = Color.FromArgb(160, 154, 164);
+    public static readonly Color Line = Color.FromArgb(214, 208, 200);
+    public static readonly Color LineSoft = Color.FromArgb(231, 226, 219);
+    public static readonly Color Red = Color.FromArgb(163, 30, 43);
+    public static readonly Color RedSoft = Color.FromArgb(198, 84, 94);
+    public static readonly Color Plum = Color.FromArgb(107, 90, 144);
+    public static readonly Color Selection = Color.FromArgb(239, 232, 222);
+    public static readonly Color Hover = Color.FromArgb(248, 244, 238);
     public static readonly Color White = Color.FromArgb(255, 255, 255);
 
     private static Font MakeFont(string family, float size, FontStyle style)
@@ -25,7 +28,7 @@ internal static class Theme
         try
         {
             var font = new Font(family, size, style);
-            if (string.Equals(font.Name, family, System.StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(font.Name, family, StringComparison.OrdinalIgnoreCase))
             {
                 return font;
             }
@@ -34,38 +37,67 @@ internal static class Theme
         }
         catch
         {
-            // шрифта нет — используем запасной
+            // шрифта нет — берём запасной
         }
 
         return new Font("Segoe UI", size, style);
     }
 
-    public static readonly Font TitleFont = MakeFont("Segoe UI Semibold", 10.5f, FontStyle.Bold);
-    public static readonly Font WordFont = MakeFont("Segoe UI", 10.25f, FontStyle.Bold);
+    public static readonly Font Display = MakeFont("Bahnschrift Condensed", 25f, FontStyle.Bold);
+    public static readonly Font DisplaySmall = MakeFont("Bahnschrift Condensed", 15f, FontStyle.Bold);
+    public static readonly Font WordFont = MakeFont("Segoe UI Semibold", 10.25f, FontStyle.Regular);
     public static readonly Font DescFont = MakeFont("Segoe UI", 8.25f, FontStyle.Regular);
     public static readonly Font UiFont = MakeFont("Segoe UI", 9f, FontStyle.Regular);
     public static readonly Font SmallFont = MakeFont("Segoe UI", 7.75f, FontStyle.Regular);
-    public static readonly Font SmallBoldFont = MakeFont("Segoe UI", 7.75f, FontStyle.Bold);
+    public static readonly Font SmallBold = MakeFont("Segoe UI", 7.75f, FontStyle.Bold);
+    public static readonly Font Mono = MakeFont("Consolas", 7.75f, FontStyle.Regular);
     public static readonly Font StarFont = MakeFont("Segoe UI", 10f, FontStyle.Regular);
-}
 
-internal sealed class BufferedListBox : ListBox
-{
-    /// <summary>Срабатывает до активации окна кликом — удобно, чтобы запомнить прежнее активное окно.</summary>
-    public event EventHandler? BeforeActivation;
-
-    public BufferedListBox()
+    /// <summary>Текст с разрядкой — «печатная» типографика артбука.</summary>
+    public static void DrawSpaced(Graphics g, string text, Font font, Color color, int x, int y, float spacing)
     {
-        DoubleBuffered = true;
+        float cursor = x;
+        foreach (char c in text)
+        {
+            string s = c.ToString();
+            TextRenderer.DrawText(g, s, font, new Point((int)cursor, y), color,
+                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+            cursor += TextRenderer.MeasureText(g, s, font, Size.Empty, TextFormatFlags.NoPadding).Width + spacing;
+        }
     }
 
-    protected override void WndProc(ref Message m)
+    public static int MeasureSpaced(Graphics g, string text, Font font, float spacing)
     {
-        if (m.Msg == 0x0021 /* WM_MOUSEACTIVATE */)
+        float width = 0;
+        foreach (char c in text)
         {
-            BeforeActivation?.Invoke(this, EventArgs.Empty);
+            string s = c.ToString();
+            width += TextRenderer.MeasureText(g, s, font, Size.Empty, TextFormatFlags.NoPadding).Width + spacing;
         }
 
-        base.WndProc(ref m);
+        return (int)Math.Max(0, width - spacing);
+    }
+
+    /// <summary>Едва заметная бумажная текстура (тайл).</summary>
+    public static Bitmap PaperTexture()
+    {
+        var random = new Random(17);
+        var bmp = new Bitmap(160, 160);
+        using (Graphics g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.Transparent);
+            for (int i = 0; i < 2200; i++)
+            {
+                int x = random.Next(160);
+                int y = random.Next(160);
+                int alpha = random.Next(4, 13);
+                Color color = random.Next(2) == 0
+                    ? Color.FromArgb(alpha, 120, 100, 80)
+                    : Color.FromArgb(alpha, 255, 255, 255);
+                bmp.SetPixel(x, y, color);
+            }
+        }
+
+        return bmp;
     }
 }

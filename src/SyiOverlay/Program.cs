@@ -120,7 +120,9 @@ internal static class Program
             return;
         }
 
-        Application.Run(new OverlayForm(words, AppSettings.Load(settingsPath), settingsPath));
+        Application.Run(new OverlayForm(words, AppSettings.Load(settingsPath), settingsPath,
+            args.Any(a => a.Equals("--settings", StringComparison.OrdinalIgnoreCase)),
+            args.Any(a => a.Equals("--compact", StringComparison.OrdinalIgnoreCase))));
     }
 
     /// <summary>Служебный режим: --sendto hwnd "текст" — проверка ввода в конкретное окно.</summary>

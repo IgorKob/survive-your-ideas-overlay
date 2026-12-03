@@ -15,32 +15,33 @@ internal sealed class OverlayForm : Form
     private readonly AppSettings _settings;
     private readonly string _settingsPath;
 
-    private readonly BufferedListBox _list;
+    private readonly Image? _reiFace;
+    private readonly Image? _reiFigure;
+    private readonly Bitmap _grain;
+
+    private readonly Panel _header;
+    private readonly CategoryList _sidebar;
+    private readonly Panel _searchPanel;
     private readonly TextBox _search;
-    private readonly Label _status;
-    private readonly Label _count;
-    private readonly FlowLayoutPanel _sidebar = new();
-    private readonly List<Button> _catButtons = new();
-    private readonly System.Windows.Forms.Timer _targetTimer = new();
-    private readonly System.Windows.Forms.Timer _statusTimer = new();
-    private readonly System.Windows.Forms.Timer _topTimer = new();
-    private readonly Button _enterToggle;
-    private readonly Button _slashToggle;
-    private readonly TableLayoutPanel _root;
+    private Label _searchHint = null!;
+    private readonly BufferedListBox _list;
+    private readonly Panel _footer;
+
     private Panel _compactPanel = null!;
     private TextBox _compactSearch = null!;
     private BufferedListBox _compactList = null!;
 
     private Panel _settingsPanel = null!;
-    private CheckBox _setPreOpenChat = null!;
-    private CheckBox _setTopMost = null!;
-    private CheckBox _setHotkeys = null!;
+    private CheckRow _setPreOpenChat = null!;
+    private CheckRow _setTopMost = null!;
+    private CheckRow _setHotkeys = null!;
     private NumericUpDown _setDelay = null!;
     private TextBox _setTestBox = null!;
     private Label _setStatus = null!;
+    private Label _settingsBack = null!;
 
-    private readonly Image? _reiBanner;
-    private readonly Image? _reiFigure;
+    private string _statusText = string.Empty;
+    private bool _statusError;
 
     private string? _category;
     private bool _favoritesOnly;
@@ -49,6 +50,11 @@ internal sealed class OverlayForm : Form
     private IntPtr _lastTarget;
     private string _lastTargetName = string.Empty;
     private int _hoverIndex = -1;
+    private int _itemCount = 0;
+
+    private readonly System.Windows.Forms.Timer _targetTimer = new();
+    private readonly System.Windows.Forms.Timer _statusTimer = new();
+    private readonly System.Windows.Forms.Timer _topTimer = new();
 
     private const int HotkeyToggle = 1;
     private const int HotkeyCompact = 2;
@@ -56,134 +62,135 @@ internal sealed class OverlayForm : Form
 
     protected override bool ShowWithoutActivation => true;
 
-    public OverlayForm(List<WordEntry> all, AppSettings settings, string settingsPath)
+    private readonly bool _startInSettings;
+    private readonly bool _startCompact;
+    private bool _suppressActivation;
+
+    public OverlayForm(List<WordEntry> all, AppSettings settings, string settingsPath, bool startInSettings = false, bool startCompact = false)
     {
         _all = all;
         _settings = settings;
         _settingsPath = settingsPath;
-        _reiBanner = LoadArt("rei_banner.png");
+        _startInSettings = startInSettings;
+        _startCompact = startCompact;
+        _reiFace = LoadArt("rei_face.png");
         _reiFigure = LoadArt("rei_figure.png");
+        _grain = Theme.PaperTexture();
 
         Text = "SYI Overlay — словарь Survive Your Ideas";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
-        Size = new Size(Metrics.P(500), Metrics.P(760));
-        MinimumSize = new Size(Metrics.P(430), Metrics.P(580));
-        BackColor = Theme.Bg;
-        ForeColor = Theme.Text;
+        Size = new Size(Metrics.P(520), Metrics.P(800));
+        MinimumSize = new Size(Metrics.P(460), Metrics.P(640));
+        BackColor = Theme.Paper;
+        ForeColor = Theme.Ink;
         KeyPreview = true;
         DoubleBuffered = true;
         Font = Theme.UiFont;
         AutoScaleMode = AutoScaleMode.None;
+        Padding = new Padding(1);
 
         Rectangle work = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
         Location = settings.WindowX >= 0 && settings.WindowY >= 0
             ? new Point(settings.WindowX, settings.WindowY)
-            : new Point(work.Right - Width - Metrics.P(28), work.Top + Metrics.P(56));
+            : new Point(work.Right - Width - Metrics.P(26), work.Top + Metrics.P(34));
 
-        var root = new TableLayoutPanel
+        _root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
             RowCount = 3,
-            BackColor = Theme.Bg,
+            BackColor = Theme.Paper,
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Metrics.P(126)));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(160)));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(48)));
+        _root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Metrics.P(152)));
+        _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(236)));
+        _root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(44)));
 
-        Panel header = BuildBanner();
-        root.Controls.Add(header, 0, 0);
-        root.SetColumnSpan(header, 2);
-
-        var side = new Panel
+        _header = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = Theme.Panel,
-            Padding = new Padding(Metrics.P(9), Metrics.P(8), 0, Metrics.P(8))
+            BackColor = Theme.Paper,
+            BackgroundImage = _grain,
+            BackgroundImageLayout = ImageLayout.Tile
         };
-        _sidebar.Dock = DockStyle.Fill;
-        _sidebar.FlowDirection = FlowDirection.TopDown;
-        _sidebar.WrapContents = false;
-        _sidebar.BackColor = Theme.Panel;
-        _sidebar.AutoScroll = true;
-        side.Controls.Add(_sidebar);
-        root.Controls.Add(side, 0, 1);
+        _header.Paint += Header_Paint;
+        _header.MouseDown += Header_MouseDown;
+        _root.Controls.Add(_header, 0, 0);
+        _root.SetColumnSpan(_header, 2);
+
+        _sidebar = new CategoryList { Dock = DockStyle.Fill };
+        _sidebar.SelectionChanged += (_, _) => OnCategoryChanged();
+        _root.Controls.Add(_sidebar, 0, 1);
 
         var content = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             RowCount = 2,
-            BackColor = Theme.Bg,
+            BackColor = Theme.Paper,
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
-        content.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(46)));
+        content.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(58)));
         content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        var searchWrap = new TableLayoutPanel
+        _searchPanel = new Panel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            BackColor = Theme.Bg,
-            Padding = new Padding(Metrics.P(10), Metrics.P(8), Metrics.P(10), Metrics.P(6)),
-            Margin = Padding.Empty
+            BackColor = Theme.Paper,
+            BackgroundImage = _grain,
+            BackgroundImageLayout = ImageLayout.Tile
         };
-        searchWrap.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Metrics.P(54)));
-        searchWrap.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        searchWrap.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _searchPanel.Paint += Search_Paint;
 
-        var searchCaption = new Label
-        {
-            Text = "ПОИСК",
-            Dock = DockStyle.Fill,
-            ForeColor = Theme.Accent,
-            Font = Theme.SmallBoldFont,
-            TextAlign = ContentAlignment.MiddleLeft
-        };
-
-        var searchBox = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = Theme.Panel2,
-            Padding = new Padding(Metrics.P(9), Metrics.P(6), Metrics.P(9), Metrics.P(5))
-        };
-        searchBox.Paint += (_, e) =>
-        {
-            using var pen = new Pen(Theme.Line);
-            e.Graphics.DrawRectangle(pen, 0, 0, searchBox.Width - 1, searchBox.Height - 1);
-        };
         _search = new TextBox
         {
-            Dock = DockStyle.Fill,
             BorderStyle = BorderStyle.None,
-            BackColor = Theme.Panel2,
-            ForeColor = Theme.Text,
-            Font = new Font("Segoe UI", 9.75f)
+            BackColor = Theme.Paper,
+            ForeColor = Theme.Ink,
+            Font = new Font("Segoe UI", 10.5f),
+            TabStop = false
         };
-        _search.TextChanged += (_, _) => RebuildList();
-        searchBox.Controls.Add(_search);
+        _search.TextChanged += (_, _) =>
+        {
+            UpdateSearchHint();
+            RebuildList();
+        };
+        _search.GotFocus += (_, _) => UpdateSearchHint();
+        _search.LostFocus += (_, _) => UpdateSearchHint();
+        _searchPanel.Controls.Add(_search);
 
-        searchWrap.Controls.Add(searchCaption, 0, 0);
-        searchWrap.Controls.Add(searchBox, 1, 0);
-        content.Controls.Add(searchWrap, 0, 0);
+        _searchHint = new Label
+        {
+            Text = "слово или описание…",
+            AutoSize = false,
+            BackColor = Theme.Paper,
+            ForeColor = Theme.Faint,
+            Font = new Font("Segoe UI", 10.5f),
+            TextAlign = ContentAlignment.MiddleLeft,
+            Cursor = Cursors.IBeam
+        };
+        _searchHint.MouseDown += (_, _) => _search.Focus();
+        _searchPanel.Controls.Add(_searchHint);
+        _searchHint.BringToFront();
+
+        _searchPanel.Resize += (_, _) => LayoutSearch();
+        content.Controls.Add(_searchPanel, 0, 0);
 
         _list = new BufferedListBox
         {
             Dock = DockStyle.Fill,
             DrawMode = DrawMode.OwnerDrawFixed,
             BorderStyle = BorderStyle.None,
-            BackColor = Theme.Panel2,
-            ForeColor = Theme.Text,
+            BackColor = Theme.Paper,
+            ForeColor = Theme.Ink,
             IntegralHeight = false,
             Font = Theme.UiFont,
-            ItemHeight = ItemHeightPx()
+            ItemHeight = RowHeightPx()
         };
         _list.DrawItem += List_DrawItem;
         _list.MouseMove += List_MouseMove;
@@ -192,76 +199,32 @@ internal sealed class OverlayForm : Form
         _list.KeyDown += List_KeyDown;
         _list.BeforeActivation += (_, _) => RefreshTargetFromForeground();
         content.Controls.Add(_list, 0, 1);
-        root.Controls.Add(content, 1, 1);
 
-        var footer = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Panel };
+        _root.Controls.Add(content, 1, 1);
 
-        _enterToggle = MakeToggle("ENTER", _settings.SendEnter, Metrics.P(64));
-        _enterToggle.Location = new Point(Metrics.P(10), Metrics.P(11));
-        _enterToggle.Click += (_, _) =>
+        _footer = new Panel
         {
-            _settings.SendEnter = !_settings.SendEnter;
-            StyleToggle(_enterToggle, _settings.SendEnter);
-            SaveSettings();
+            Dock = DockStyle.Fill,
+            BackColor = Theme.Paper,
+            BackgroundImage = _grain,
+            BackgroundImageLayout = ImageLayout.Tile
         };
+        _footer.Paint += Footer_Paint;
+        _footer.MouseUp += Footer_MouseUp;
+        _footer.MouseMove += (_, _) => _footer.Cursor = Cursors.Hand;
+        _root.Controls.Add(_footer, 0, 2);
+        _root.SetColumnSpan(_footer, 2);
 
-        _slashToggle = MakeToggle("/", _settings.PrefixSlash, Metrics.P(34));
-        _slashToggle.Location = new Point(Metrics.P(80), Metrics.P(11));
-        _slashToggle.Click += (_, _) =>
-        {
-            _settings.PrefixSlash = !_settings.PrefixSlash;
-            StyleToggle(_slashToggle, _settings.PrefixSlash);
-            SaveSettings();
-        };
+        Controls.Add(_root);
 
-        var gear = MakeGhostButton("⚙", Metrics.P(30));
-        gear.Location = new Point(Metrics.P(120), Metrics.P(10));
-        gear.Click += (_, _) => ShowSettings(true);
-
-        _status = new Label
-        {
-            AutoEllipsis = true,
-            ForeColor = Theme.Muted,
-            Font = Theme.SmallFont,
-            TextAlign = ContentAlignment.MiddleLeft,
-            Location = new Point(Metrics.P(160), Metrics.P(13)),
-            Size = new Size(Metrics.P(200), Metrics.P(22))
-        };
-
-        _count = new Label
-        {
-            ForeColor = Theme.Muted,
-            Font = Theme.SmallFont,
-            TextAlign = ContentAlignment.MiddleRight,
-            Size = new Size(Metrics.P(54), Metrics.P(22)),
-            Location = new Point(Metrics.P(300), Metrics.P(13))
-        };
-
-        footer.Controls.Add(_enterToggle);
-        footer.Controls.Add(_slashToggle);
-        footer.Controls.Add(gear);
-        footer.Controls.Add(_status);
-        footer.Controls.Add(_count);
-        footer.Resize += (_, _) =>
-        {
-            _count.Location = new Point(footer.Width - Metrics.P(60), Metrics.P(13));
-            _status.Width = Math.Max(Metrics.P(40), footer.Width - Metrics.P(160) - Metrics.P(68));
-        };
-        root.Controls.Add(footer, 0, 2);
-        root.SetColumnSpan(footer, 2);
-
-        Controls.Add(root);
-        _root = root;
         BuildCompactPanel();
         BuildSettingsPanel();
-
-        BuildSidebar();
 
         _targetTimer.Interval = 150;
         _targetTimer.Tick += (_, _) => TrackTarget();
         _targetTimer.Start();
 
-        _statusTimer.Interval = 2600;
+        _statusTimer.Interval = 2800;
         _statusTimer.Tick += (_, _) =>
         {
             _statusTimer.Stop();
@@ -272,272 +235,260 @@ internal sealed class OverlayForm : Form
         _topTimer.Tick += (_, _) => ForceTopMost();
         _topTimer.Start();
 
-        UpdateToggles();
+        BuildCategories();
         ShowIdleStatus();
         RebuildList();
-        UpdateCategoryButtons();
     }
 
-    private static int ItemHeightPx()
+    private readonly TableLayoutPanel _root;
+
+    // ================= геометрия =================
+
+    private static int RowHeightPx()
     {
         int word = (int)Math.Ceiling(Theme.WordFont.GetHeight());
         int desc = (int)Math.Ceiling(Theme.DescFont.GetHeight());
-        return Math.Max(Metrics.P(40), word + desc + Metrics.P(11));
+        return Math.Max(Metrics.P(44), word + desc + Metrics.P(18));
     }
 
-    private static Image? LoadArt(string name)
+    private Rectangle CompactButtonRect => new(Width - Metrics.P(78), Metrics.P(8), Metrics.P(20), Metrics.P(20));
+    private Rectangle MinButtonRect => new(Width - Metrics.P(54), Metrics.P(8), Metrics.P(20), Metrics.P(20));
+    private Rectangle CloseButtonRect => new(Width - Metrics.P(30), Metrics.P(8), Metrics.P(20), Metrics.P(20));
+
+    private Rectangle EnterRect => new(Metrics.P(20), Metrics.P(10), Metrics.P(56), Metrics.P(24));
+    private Rectangle SlashRect => new(Metrics.P(86), Metrics.P(10), Metrics.P(22), Metrics.P(24));
+    private Rectangle GearRect => new(Metrics.P(118), Metrics.P(10), Metrics.P(24), Metrics.P(24));
+
+    // ================= шапка =================
+
+    private void Header_Paint(object? sender, PaintEventArgs e)
     {
-        try
+        Graphics g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+
+        DrawPortrait(g);
+
+        Theme.DrawSpaced(g, "EVANGELION", Theme.SmallBold, Theme.Red, Metrics.P(28), Metrics.P(24), 2.2f);
+        int brandWidth = Theme.MeasureSpaced(g, "EVANGELION", Theme.SmallBold, 2.2f);
+        Theme.DrawSpaced(g, "· WORD INDEX", Theme.SmallFont, Theme.Faint,
+            Metrics.P(28) + brandWidth + Metrics.P(8), Metrics.P(25), 1.6f);
+
+        TextRenderer.DrawText(g, "SURVIVE", Theme.Display, new Point(Metrics.P(25), Metrics.P(38)),
+            Theme.Ink, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(g, "YOUR IDEAS", Theme.Display, new Point(Metrics.P(25), Metrics.P(70)),
+            Theme.Ink, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+
+        using (var rule = new SolidBrush(Theme.Red))
         {
-            using System.IO.Stream? stream = typeof(OverlayForm).Assembly.GetManifestResourceStream("SyiOverlay." + name);
-            if (stream == null) return null;
-            using var image = Image.FromStream(stream);
-            return new Bitmap(image);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private Panel BuildBanner()
-    {
-        var banner = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Padding = Padding.Empty };
-
-        var code = new Label
-        {
-            Text = "EVA-00 · WORD INDEX",
-            Font = Theme.SmallBoldFont,
-            ForeColor = Theme.AccentSoft,
-            AutoSize = true,
-            Location = new Point(Metrics.P(18), Metrics.P(14))
-        };
-
-        var title = new Label
-        {
-            Text = "SURVIVE YOUR IDEAS",
-            Font = Theme.TitleFont,
-            BackColor = Theme.Accent,
-            ForeColor = Theme.White,
-            TextAlign = ContentAlignment.MiddleCenter,
-            AutoSize = false,
-            Location = new Point(Metrics.P(18), Metrics.P(32)),
-            Size = new Size(Metrics.P(214), Metrics.P(26))
-        };
-
-        var subtitle = new Label
-        {
-            Text = $"{_all.Count} слов · клик по слову = ввод",
-            Font = Theme.SmallFont,
-            ForeColor = Theme.Muted,
-            AutoSize = true,
-            Location = new Point(Metrics.P(18), Metrics.P(68))
-        };
-
-        var hints = new Label
-        {
-            Text = "F8 скрыть · F9 поиск · F1–F4 избранное",
-            Font = Theme.SmallFont,
-            ForeColor = Theme.Dim,
-            AutoSize = true,
-            Location = new Point(Metrics.P(18), Metrics.P(84))
-        };
-
-        var compact = MakePageButton("▭", Metrics.P(28), Metrics.P(24));
-        var min = MakePageButton("—", Metrics.P(28), Metrics.P(24));
-        var close = MakePageButton("✕", Metrics.P(28), Metrics.P(24));
-
-        banner.Controls.Add(code);
-        banner.Controls.Add(title);
-        banner.Controls.Add(subtitle);
-        banner.Controls.Add(hints);
-        banner.Controls.Add(compact);
-        banner.Controls.Add(min);
-        banner.Controls.Add(close);
-
-        banner.Paint += (_, e) =>
-        {
-            if (_reiBanner != null)
-            {
-                int artHeight = Metrics.P(250);
-                int artWidth = (int)(artHeight * (_reiBanner.Width / (float)_reiBanner.Height));
-                e.Graphics.DrawImage(_reiBanner,
-                    new Rectangle(banner.Width - artWidth - Metrics.P(16), -Metrics.P(6), artWidth, artHeight));
-            }
-
-            using var pen = new Pen(Theme.Line);
-            e.Graphics.DrawLine(pen, Metrics.P(18), banner.Height - 1, banner.Width - Metrics.P(18), banner.Height - 1);
-        };
-
-        banner.Resize += (_, _) =>
-        {
-            close.Location = new Point(banner.Width - close.Width - Metrics.P(12), Metrics.P(10));
-            min.Location = new Point(close.Location.X - min.Width - Metrics.P(6), Metrics.P(10));
-            compact.Location = new Point(min.Location.X - compact.Width - Metrics.P(6), Metrics.P(10));
-        };
-
-        close.Click += (_, _) => Close();
-        min.Click += (_, _) => WindowState = FormWindowState.Minimized;
-        compact.Click += (_, _) => SetCompactMode(!_compact);
-
-        void Drag(object? s, MouseEventArgs e)
-        {
-            if (e.Button == MouseButtons.Left)
-            {
-                Native.ReleaseCapture();
-                Native.SendMessage(Handle, Native.WM_NCLBUTTONDOWN, (IntPtr)Native.HTCAPTION, IntPtr.Zero);
-            }
+            g.FillRectangle(rule, Metrics.P(28), Metrics.P(116), Metrics.P(64), Metrics.P(2));
         }
 
-        banner.MouseDown += Drag;
-        title.MouseDown += Drag;
-        subtitle.MouseDown += Drag;
-        hints.MouseDown += Drag;
-        code.MouseDown += Drag;
-        return banner;
+        Theme.DrawSpaced(g, $"СЛОВАРЬ · {_all.Count} СЛОВ", Theme.SmallFont, Theme.Muted, Metrics.P(28), Metrics.P(130), 1.4f);
+        Theme.DrawSpaced(g, "F8 — СКРЫТЬ · F9 — ПОИСК", Theme.SmallFont, Theme.Faint, Metrics.P(28), Metrics.P(150), 1.1f);
+        Theme.DrawSpaced(g, "F1–F4 — ИЗБРАННОЕ", Theme.SmallFont, Theme.Faint, Metrics.P(28), Metrics.P(166), 1.1f);
+
+        DrawButtonGlyph(g, CompactButtonRect, "▭");
+        DrawButtonGlyph(g, MinButtonRect, "—");
+        DrawButtonGlyph(g, CloseButtonRect, "✕");
+
+        using var linePen = new Pen(Theme.Line);
+        g.DrawLine(linePen, 0, Height - 1, Width, Height - 1);
     }
 
-    private static Button MakePageButton(string text, int width, int height)
+    private void DrawButtonGlyph(Graphics g, Rectangle rect, string glyph)
     {
-        var b = new Button
+        using var pen = new Pen(Theme.Faint);
+        g.DrawRectangle(pen, rect);
+        TextRenderer.DrawText(g, glyph, Theme.SmallFont, rect, Theme.Ink,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+    }
+
+    private void DrawPortrait(Graphics g)
+    {
+        if (_reiFace == null) return;
+
+        int height = Metrics.P(214);
+        int width = (int)(height * (_reiFace.Width / (float)_reiFace.Height));
+        var rect = new Rectangle(_header.Width - width - Metrics.P(12), Metrics.P(26), width, height);
+        g.DrawImage(_reiFace, rect);
+
+        Color paper = Theme.Paper;
+
+        using (var left = new LinearGradientBrush(
+                   new Rectangle(rect.X - 1, rect.Y, Metrics.P(44), rect.Height),
+                   Color.FromArgb(240, paper), Color.FromArgb(0, paper), LinearGradientMode.Horizontal))
         {
-            Text = text,
-            Width = width,
-            Height = height,
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Theme.Panel2,
-            ForeColor = Theme.Text,
-            Font = Theme.UiFont,
-            Cursor = Cursors.Hand,
-            TabStop = false
-        };
-        b.FlatAppearance.BorderSize = 1;
-        b.FlatAppearance.BorderColor = Theme.Line;
-        b.FlatAppearance.MouseOverBackColor = Theme.Hover;
-        b.FlatAppearance.MouseDownBackColor = Theme.Selected;
-        return b;
-    }
+            g.FillRectangle(left, rect.X - 1, rect.Y, Metrics.P(44), rect.Height);
+        }
 
-    private static Button MakeGhostButton(string text, int width)
-    {
-        var b = new Button
+        using (var bottom = new LinearGradientBrush(
+                   new Rectangle(rect.X, rect.Bottom - Metrics.P(34), rect.Width, Metrics.P(34)),
+                   Color.FromArgb(0, paper), Color.FromArgb(255, paper), LinearGradientMode.Vertical))
         {
-            Text = text,
-            Width = width,
-            Height = Metrics.P(30),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Color.Transparent,
-            ForeColor = Theme.Muted,
-            Font = Theme.UiFont,
-            Cursor = Cursors.Hand,
-            TabStop = false
-        };
-        b.FlatAppearance.BorderSize = 0;
-        b.FlatAppearance.MouseOverBackColor = Theme.Panel2;
-        b.FlatAppearance.MouseDownBackColor = Theme.Selected;
-        return b;
-    }
+            g.FillRectangle(bottom, rect.X, rect.Bottom - Metrics.P(34), rect.Width, Metrics.P(34));
+        }
 
-    private static Button MakeToggle(string text, bool on, int width)
-    {
-        var b = new Button
+        using (var top = new LinearGradientBrush(
+                   new Rectangle(rect.X, rect.Y, rect.Width, Metrics.P(14)),
+                   Color.FromArgb(235, paper), Color.FromArgb(0, paper), LinearGradientMode.Vertical))
         {
-            Text = text,
-            Width = width,
-            Height = Metrics.P(26),
-            FlatStyle = FlatStyle.Flat,
-            Font = new Font("Segoe UI", 7.75f, FontStyle.Bold),
-            Cursor = Cursors.Hand,
-            TabStop = false
+            g.FillRectangle(top, rect.X, rect.Y, rect.Width, Metrics.P(14));
+        }
+    }
+
+    private void Header_MouseDown(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+
+        if (CloseButtonRect.Contains(e.Location))
+        {
+            Close();
+            return;
+        }
+
+        if (MinButtonRect.Contains(e.Location))
+        {
+            WindowState = FormWindowState.Minimized;
+            return;
+        }
+
+        if (CompactButtonRect.Contains(e.Location))
+        {
+            SetCompactMode(!_compact);
+            return;
+        }
+
+        Native.ReleaseCapture();
+        Native.SendMessage(Handle, Native.WM_NCLBUTTONDOWN, (IntPtr)Native.HTCAPTION, IntPtr.Zero);
+    }
+
+    // ================= поиск =================
+
+    private void Search_Paint(object? sender, PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        Theme.DrawSpaced(g, "ПОИСК", Theme.SmallBold, Theme.Red, Metrics.P(20), Metrics.P(21), 2f);
+        using var pen = new Pen(Theme.Line);
+        g.DrawLine(pen, Metrics.P(20), _searchPanel.Height - Metrics.P(9), _searchPanel.Width - Metrics.P(20), _searchPanel.Height - Metrics.P(9));
+    }
+
+    private void LayoutSearch()
+    {
+        _search.Left = Metrics.P(88);
+        _search.Top = Metrics.P(14);
+        _search.Width = Math.Max(Metrics.P(60), _searchPanel.Width - _search.Left - Metrics.P(22));
+        _search.Height = Metrics.P(26);
+        _searchHint.Bounds = _search.Bounds;
+    }
+
+    private void UpdateSearchHint()
+    {
+        if (_searchHint == null) return;
+        _searchHint.Visible = _search.Text.Length == 0 && !_search.Focused;
+    }
+
+    // ================= подвал =================
+
+    private void Footer_Paint(object? sender, PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        using (var pen = new Pen(Theme.Line))
+        {
+            g.DrawLine(pen, 0, 0, _footer.Width, 0);
+        }
+
+        DrawToggle(g, EnterRect, "ENTER", _settings.SendEnter);
+        DrawToggle(g, SlashRect, "/", _settings.PrefixSlash);
+
+        TextRenderer.DrawText(g, "⚙", Theme.UiFont, GearRect, Theme.Muted,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+        string count = _itemCount == _all.Count ? _all.Count.ToString() : $"{_itemCount}/{_all.Count}";
+        int countWidth = TextRenderer.MeasureText(g, count, Theme.Mono).Width;
+        TextRenderer.DrawText(g, count, Theme.Mono,
+            new Point(_footer.Width - Metrics.P(20) - countWidth, Metrics.P(15)), Theme.Muted,
+            TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+
+        if (string.IsNullOrEmpty(_statusText)) return;
+
+        int statusWidth = Theme.MeasureSpaced(g, _statusText, Theme.SmallFont, 1f);
+        int statusX = Math.Max(Metrics.P(150), _footer.Width - Metrics.P(70) - statusWidth);
+        Theme.DrawSpaced(g, _statusText, Theme.SmallFont, _statusError ? Theme.Red : Theme.Faint,
+            statusX, Metrics.P(15), 1f);
+    }
+
+    private void DrawToggle(Graphics g, Rectangle rect, string text, bool active)
+    {
+        Theme.DrawSpaced(g, text, Theme.SmallBold, active ? Theme.Red : Theme.Faint,
+            rect.X, rect.Y + Metrics.P(5), 1.5f);
+        if (!active) return;
+        using var pen = new Pen(Theme.Red, 1.2f);
+        int width = Theme.MeasureSpaced(g, text, Theme.SmallBold, 1.5f);
+        g.DrawLine(pen, rect.X, rect.Y + Metrics.P(21), rect.X + width, rect.Y + Metrics.P(21));
+    }
+
+    private void Footer_MouseUp(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+
+        if (EnterRect.Contains(e.Location))
+        {
+            _settings.SendEnter = !_settings.SendEnter;
+            SaveSettings();
+            _footer.Invalidate();
+        }
+        else if (SlashRect.Contains(e.Location))
+        {
+            _settings.PrefixSlash = !_settings.PrefixSlash;
+            SaveSettings();
+            _footer.Invalidate();
+        }
+        else if (GearRect.Contains(e.Location))
+        {
+            ShowSettings(true);
+        }
+    }
+
+    // ================= категории =================
+
+    private void BuildCategories()
+    {
+        var items = new List<CategoryList.Item>
+        {
+            new() { Label = "ВСЕ", Count = _all.Count },
+            new() { Label = "★", Favorites = true, Count = _settings.Favorites.Count }
         };
-        b.FlatAppearance.BorderSize = 1;
-        b.FlatAppearance.BorderColor = Theme.Line;
-        b.FlatAppearance.MouseOverBackColor = Theme.Hover;
-        b.FlatAppearance.MouseDownBackColor = Theme.Selected;
-        StyleToggle(b, on);
-        return b;
-    }
-
-    private static void StyleToggle(Button b, bool on)
-    {
-        b.BackColor = on ? Theme.Accent : Theme.Panel2;
-        b.ForeColor = on ? Theme.White : Theme.Muted;
-    }
-
-    private void UpdateToggles()
-    {
-        StyleToggle(_enterToggle, _settings.SendEnter);
-        StyleToggle(_slashToggle, _settings.PrefixSlash);
-    }
-
-    private void BuildSidebar()
-    {
-        AddCategoryButton("ВСЕ", null, false);
-        AddCategoryButton("★", "★FAV", true);
 
         foreach (string category in _all.Select(w => w.Category).Distinct())
         {
-            AddCategoryButton(Pretty(category), category, false);
+            items.Add(new CategoryList.Item
+            {
+                Label = category.ToUpperInvariant(),
+                Key = category,
+                Count = _all.Count(w => w.Category == category)
+            });
         }
+
+        int selected = _favoritesOnly
+            ? 1
+            : _category == null
+                ? 0
+                : Math.Max(0, items.FindIndex(i => i.Key == _category));
+
+        _sidebar.SetItems(items, selected);
     }
 
-    private void AddCategoryButton(string label, string? key, bool favorites)
+    private void OnCategoryChanged()
     {
-        var b = new Button
-        {
-            Text = label,
-            Width = Metrics.P(107),
-            Height = Metrics.P(29),
-            Margin = new Padding(0, 0, 0, Metrics.P(3)),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Theme.Panel,
-            ForeColor = Theme.Muted,
-            Font = Theme.SmallFont,
-            TextAlign = ContentAlignment.MiddleLeft,
-            Padding = new Padding(Metrics.P(8), 0, 0, 0),
-            Cursor = Cursors.Hand,
-            TabStop = false,
-            Tag = key ?? "ALL"
-        };
-        b.FlatAppearance.BorderSize = 0;
-        b.FlatAppearance.MouseOverBackColor = Theme.Hover;
-        b.FlatAppearance.MouseDownBackColor = Theme.Selected;
-        b.Paint += (_, e) =>
-        {
-            if (b.BackColor != Theme.Panel2) return;
-            using var brush = new SolidBrush(Theme.Accent);
-            e.Graphics.FillRectangle(brush, 0, 0, Metrics.P(3), b.Height);
-        };
-        b.Click += (_, _) =>
-        {
-            _favoritesOnly = favorites;
-            _category = favorites ? null : key;
-            UpdateCategoryButtons();
-            _list.TopIndex = 0;
-            RebuildList();
-        };
-        _catButtons.Add(b);
-        _sidebar.Controls.Add(b);
+        CategoryList.Item? item = _sidebar.Selected;
+        if (item == null) return;
+
+        _favoritesOnly = item.Favorites;
+        _category = item.Key;
+        RebuildList();
     }
 
-    private void UpdateCategoryButtons()
-    {
-        foreach (Button b in _catButtons)
-        {
-            bool active = b.Tag?.ToString() == "★FAV"
-                ? _favoritesOnly
-                : !_favoritesOnly && b.Tag?.ToString() == (_category ?? "ALL");
-            b.BackColor = active ? Theme.Panel2 : Theme.Panel;
-            b.ForeColor = active ? Theme.Accent : Theme.Muted;
-            b.Invalidate();
-        }
-    }
-
-    private static string Pretty(string s)
-    {
-        if (string.IsNullOrEmpty(s)) return s;
-        return char.ToUpper(s[0]) + s[1..].ToLowerInvariant();
-    }
+    // ================= список =================
 
     private void RebuildList()
     {
@@ -574,7 +525,9 @@ internal sealed class OverlayForm : Form
         }
 
         _hoverIndex = -1;
-        _count.Text = items.Count == _all.Count ? items.Count.ToString() : $"{items.Count}/{_all.Count}";
+        _itemCount = items.Count;
+        _list.Invalidate();
+        _footer.Invalidate();
     }
 
     private void List_DrawItem(object? sender, DrawItemEventArgs e)
@@ -583,7 +536,7 @@ internal sealed class OverlayForm : Form
         if (_list.Items[e.Index] is not WordEntry entry) return;
 
         bool selected = (e.State & DrawItemState.Selected) != 0;
-        DrawRow(e.Graphics, e.Bounds, entry, selected, e.Index == _hoverIndex);
+        DrawRow(e.Graphics, e.Bounds, e.Index, entry, selected, e.Index == _hoverIndex, true);
     }
 
     private void CompactList_DrawItem(object? sender, DrawItemEventArgs e)
@@ -592,12 +545,12 @@ internal sealed class OverlayForm : Form
         if (_compactList.Items[e.Index] is not WordEntry entry) return;
 
         bool selected = (e.State & DrawItemState.Selected) != 0;
-        DrawRow(e.Graphics, e.Bounds, entry, selected, false);
+        DrawRow(e.Graphics, e.Bounds, e.Index, entry, selected, false, false);
     }
 
-    private void DrawRow(Graphics g, Rectangle bounds, WordEntry entry, bool selected, bool hover)
+    private void DrawRow(Graphics g, Rectangle bounds, int index, WordEntry entry, bool selected, bool hover, bool withNumber)
     {
-        Color back = selected ? Theme.Selected : (hover ? Theme.Hover : Theme.Panel2);
+        Color back = selected ? Theme.Selection : (hover ? Theme.Hover : Theme.Paper);
         using (var brush = new SolidBrush(back))
         {
             g.FillRectangle(brush, bounds);
@@ -605,34 +558,41 @@ internal sealed class OverlayForm : Form
 
         if (selected)
         {
-            using var accentBrush = new SolidBrush(Theme.Accent);
-            g.FillRectangle(accentBrush, bounds.Left, bounds.Top, Metrics.P(3), bounds.Height);
+            using var accent = new SolidBrush(Theme.Red);
+            g.FillRectangle(accent, bounds.Left, bounds.Top, Metrics.P(2), bounds.Height);
         }
 
-        using (var pen = new Pen(Theme.Line))
-        {
-            g.DrawLine(pen, bounds.Left + Metrics.P(12), bounds.Bottom - 1, bounds.Right - Metrics.P(12), bounds.Bottom - 1);
-        }
-
-        int left = bounds.Left + Metrics.P(15);
-        int right = bounds.Right - Metrics.P(10);
-        int top = bounds.Top + Metrics.P(3);
+        int left = bounds.Left + (withNumber ? Metrics.P(54) : Metrics.P(16));
+        int right = bounds.Right - Metrics.P(14);
+        int top = bounds.Top + Metrics.P(7);
         int wordHeight = (int)Math.Ceiling(Theme.WordFont.GetHeight());
         int descHeight = (int)Math.Ceiling(Theme.DescFont.GetHeight());
+
+        using (var pen = new Pen(Theme.LineSoft))
+        {
+            g.DrawLine(pen, left, bounds.Bottom - 1, bounds.Right - Metrics.P(16), bounds.Bottom - 1);
+        }
+
+        if (withNumber)
+        {
+            TextRenderer.DrawText(g, (index + 1).ToString("000"), Theme.Mono,
+                new Point(bounds.Left + Metrics.P(16), top + Metrics.P(1)),
+                selected ? Theme.Red : Theme.Faint, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        }
 
         bool isFavorite = _settings.IsFavorite(entry.Word);
         int favoriteIndex = isFavorite && _settings.FavoriteHotkeys ? _settings.Favorites.IndexOf(entry.Word) : -1;
         bool hasBadge = favoriteIndex >= 0 && favoriteIndex < 4;
 
         int reserve = Metrics.P(2);
-        if (isFavorite) reserve += Metrics.P(16);
-        if (hasBadge) reserve += Metrics.P(28);
+        if (isFavorite) reserve += Metrics.P(18);
+        if (hasBadge) reserve += Metrics.P(30);
 
         var wordRect = new Rectangle(left, top, Math.Max(Metrics.P(10), right - left - reserve), wordHeight);
         var descRect = new Rectangle(left, top + wordHeight, Math.Max(Metrics.P(10), right - left - Metrics.P(2)), descHeight);
 
         TextRenderer.DrawText(g, entry.Word, Theme.WordFont, wordRect,
-            entry.IsMeta ? Theme.Accent : Theme.Text,
+            entry.IsMeta ? Theme.Plum : Theme.Ink,
             TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
 
         TextRenderer.DrawText(g, entry.Description, Theme.DescFont, descRect, Theme.Muted,
@@ -641,33 +601,22 @@ internal sealed class OverlayForm : Form
         int x = right;
         if (isFavorite)
         {
-            x -= Metrics.P(16);
+            x -= Metrics.P(18);
             TextRenderer.DrawText(g, "★", Theme.StarFont,
-                new Rectangle(x, top, Metrics.P(16), wordHeight), Theme.Star, TextFormatFlags.Left);
+                new Rectangle(x, top, Metrics.P(16), wordHeight), Theme.Red, TextFormatFlags.Left);
         }
 
-        if (hasBadge)
+        if (!hasBadge) return;
+
+        x -= Metrics.P(30);
+        var badgeRect = new Rectangle(x, top + Metrics.P(1), Metrics.P(24), Metrics.P(15));
+        using (var pen = new Pen(Theme.Red))
         {
-            x -= Metrics.P(28);
-            var badgeRect = new Rectangle(x, top, Metrics.P(24), wordHeight);
-            using var path = RoundedRect(badgeRect, Metrics.P(4));
-            using var badgeBrush = new SolidBrush(Color.FromArgb(233, 225, 244));
-            g.FillPath(badgeBrush, path);
-            TextRenderer.DrawText(g, "F" + (favoriteIndex + 1), Theme.SmallBoldFont, badgeRect, Theme.Accent,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            g.DrawRectangle(pen, badgeRect);
         }
-    }
 
-    private static GraphicsPath RoundedRect(Rectangle bounds, int radius)
-    {
-        int d = Math.Max(1, radius) * 2;
-        var path = new GraphicsPath();
-        path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
-        path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
-        path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
-        path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
-        path.CloseFigure();
-        return path;
+        TextRenderer.DrawText(g, "F" + (favoriteIndex + 1), Theme.Mono, badgeRect, Theme.Red,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
 
     private void List_MouseMove(object? sender, MouseEventArgs e)
@@ -691,6 +640,7 @@ internal sealed class OverlayForm : Form
             _settings.ToggleFavorite(entry.Word);
             SaveSettings();
             RegisterFavoriteHotkeys();
+            BuildCategories();
             _list.Invalidate();
             if (_favoritesOnly) RebuildList();
             return;
@@ -715,86 +665,152 @@ internal sealed class OverlayForm : Form
         }
     }
 
-    // ================= компактный режим «только поиск» =================
+    // ================= отправка =================
+
+    private async Task SendWordAsync(WordEntry entry)
+    {
+        IntPtr target = _lastTarget;
+        if (target == IntPtr.Zero || target == Handle)
+        {
+            SetStatus("сначала откройте окно игры", true);
+            return;
+        }
+
+        try
+        {
+            if (!Native.IsWindow(target))
+            {
+                _lastTarget = IntPtr.Zero;
+                SetStatus("окно-цель закрыто", true);
+                return;
+            }
+
+            Native.ForceForeground(target);
+            await Task.Delay(220);
+
+            if (_settings.PreOpenChat)
+            {
+                Native.PressEnter();
+                await Task.Delay(240);
+            }
+
+            string text = (_settings.PrefixSlash ? "/" : string.Empty) + entry.Word;
+            bool pasted = Native.PasteText(text);
+
+            if (_settings.SendEnter)
+            {
+                await Task.Delay(Math.Max(80, _settings.CharDelayMs));
+                Native.PressEnter();
+            }
+
+            SetStatus(pasted ? $"→ {entry.Word} · {_lastTargetName}" : "буфер занят другой программой", !pasted);
+        }
+        catch (Exception ex)
+        {
+            SetStatus("ошибка: " + ex.Message, true);
+        }
+    }
+
+    private void SetStatus(string text, bool error = false)
+    {
+        _statusText = text.ToUpperInvariant();
+        _statusError = error;
+        _footer.Invalidate();
+        _statusTimer.Stop();
+        _statusTimer.Start();
+    }
+
+    private void ShowIdleStatus()
+    {
+        _statusText = _lastTarget == IntPtr.Zero ? "ЦЕЛЬ — НЕ НАЙДЕНА" : "ЦЕЛЬ — " + _lastTargetName.ToUpperInvariant();
+        _statusError = false;
+        _footer.Invalidate();
+    }
+
+    private void TrackTarget()
+    {
+        IntPtr foreground = Native.GetForegroundWindow();
+        if (foreground == IntPtr.Zero || foreground == Handle) return;
+
+        Native.GetWindowThreadProcessId(foreground, out uint pid);
+        if (pid == (uint)Environment.ProcessId) return;
+        if (foreground == _lastTarget) return;
+
+        _lastTarget = foreground;
+        _lastTargetName = DescribeProcess(pid);
+        ShowIdleStatus();
+    }
+
+    private void RefreshTargetFromForeground()
+    {
+        IntPtr foreground = Native.GetForegroundWindow();
+        if (foreground == IntPtr.Zero || foreground == Handle) return;
+
+        Native.GetWindowThreadProcessId(foreground, out uint pid);
+        if (pid == (uint)Environment.ProcessId) return;
+
+        _lastTarget = foreground;
+        _lastTargetName = DescribeProcess(pid);
+        ShowIdleStatus();
+    }
+
+    private static string DescribeProcess(uint pid)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById((int)pid);
+            string name = process.ProcessName;
+            return name.Length > 20 ? name[..20] + "…" : name;
+        }
+        catch
+        {
+            return "ОКНО";
+        }
+    }
+
+    // ================= компактный режим =================
 
     private void BuildCompactPanel()
     {
         _compactPanel = new Panel
         {
             Dock = DockStyle.Fill,
-            BackColor = Theme.Bg,
-            Padding = new Padding(Metrics.P(8)),
+            BackColor = Theme.Paper,
+            BackgroundImage = _grain,
+            BackgroundImageLayout = ImageLayout.Tile,
             Visible = false
         };
-
-        var layout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 3,
-            BackColor = Theme.Bg,
-            Margin = Padding.Empty,
-            Padding = Padding.Empty
-        };
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(46)));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(18)));
-
-        var box = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = Theme.Panel2,
-            Padding = new Padding(Metrics.P(10), Metrics.P(9), Metrics.P(10), Metrics.P(6)),
-            Margin = Padding.Empty
-        };
-        box.Paint += (_, e) =>
-        {
-            using var pen = new Pen(Theme.Line);
-            e.Graphics.DrawRectangle(pen, 0, 0, box.Width - 1, box.Height - 1);
-        };
+        _compactPanel.Paint += Compact_Paint;
 
         _compactSearch = new TextBox
         {
-            Dock = DockStyle.Fill,
             BorderStyle = BorderStyle.None,
-            BackColor = Theme.Panel2,
-            ForeColor = Theme.Text,
-            Font = new Font("Segoe UI", 12f),
+            BackColor = Theme.Paper,
+            ForeColor = Theme.Ink,
+            Font = new Font("Segoe UI", 12.5f),
             PlaceholderText = "начните вводить слово…"
         };
         _compactSearch.TextChanged += (_, _) => UpdateCompactMatches();
         _compactSearch.KeyDown += CompactSearch_KeyDown;
-        box.Controls.Add(_compactSearch);
+        _compactPanel.Controls.Add(_compactSearch);
 
         _compactList = new BufferedListBox
         {
-            Dock = DockStyle.Fill,
             DrawMode = DrawMode.OwnerDrawFixed,
             BorderStyle = BorderStyle.None,
-            BackColor = Theme.Panel2,
-            ForeColor = Theme.Text,
+            BackColor = Theme.Paper,
+            ForeColor = Theme.Ink,
             IntegralHeight = false,
             Font = Theme.UiFont,
-            ItemHeight = ItemHeightPx(),
+            ItemHeight = RowHeightPx(),
             Visible = false
         };
         _compactList.DrawItem += CompactList_DrawItem;
         _compactList.MouseUp += CompactList_MouseUp;
         _compactList.BeforeActivation += (_, _) => RefreshTargetFromForeground();
+        _compactPanel.Controls.Add(_compactList);
 
-        var hint = new Label
-        {
-            Text = "Enter — ввести · ↑↓ — выбор · Esc — обычный вид",
-            Dock = DockStyle.Fill,
-            ForeColor = Theme.Dim,
-            Font = Theme.SmallFont,
-            TextAlign = ContentAlignment.MiddleLeft
-        };
-
-        layout.Controls.Add(box, 0, 0);
-        layout.Controls.Add(_compactList, 0, 1);
-        layout.Controls.Add(hint, 0, 2);
-        _compactPanel.Controls.Add(layout);
+        _compactPanel.Resize += (_, _) => LayoutCompact();
         _compactPanel.MouseDown += (_, e) =>
         {
             if (e.Button != MouseButtons.Left) return;
@@ -805,45 +821,29 @@ internal sealed class OverlayForm : Form
         Controls.Add(_compactPanel);
     }
 
-    private void SetCompactMode(bool on)
+    private void LayoutCompact()
     {
-        if (_compact == on) return;
-        if (_compactPanel == null) return;
+        _compactSearch.Left = Metrics.P(18);
+        _compactSearch.Top = Metrics.P(16);
+        _compactSearch.Width = Math.Max(Metrics.P(80), _compactPanel.Width - Metrics.P(36));
+        _compactSearch.Height = Metrics.P(28);
 
-        _compact = on;
+        _compactList.Left = 0;
+        _compactList.Top = Metrics.P(58);
+        _compactList.Width = _compactPanel.Width;
+        _compactList.Height = Math.Max(0, _compactPanel.Height - Metrics.P(58) - Metrics.P(24));
+    }
 
-        if (on)
+    private void Compact_Paint(object? sender, PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        using (var pen = new Pen(Theme.Line))
         {
-            _settingsPanel.Visible = false;
-            _normalBounds = Bounds;
-            _root.Visible = false;
-            _compactPanel.Visible = true;
-            MinimumSize = Size.Empty;
-
-            var work = Screen.FromControl(this).WorkingArea;
-            Width = Metrics.P(440);
-            Height = Metrics.P(82);
-            Location = new Point(
-                work.Left + Math.Max(0, (work.Width - Width) / 2),
-                work.Top + Math.Max(0, work.Height / 4));
-
-            _compactSearch.Clear();
-            UpdateCompactMatches();
-            ForceTopMost();
-            RaiseOverlay();
-            Activate();
-            _compactSearch.Focus();
+            g.DrawLine(pen, Metrics.P(18), Metrics.P(52), _compactPanel.Width - Metrics.P(18), Metrics.P(52));
         }
-        else
-        {
-            _compactPanel.Visible = false;
-            _root.Visible = true;
-            MinimumSize = new Size(Metrics.P(420), Metrics.P(500));
-            Bounds = _normalBounds;
-            _compactSearch.Clear();
-            ForceTopMost();
-            RaiseOverlay();
-        }
+
+        Theme.DrawSpaced(g, "ENTER — ВВЕСТИ · ↑↓ — ВЫБОР · ESC — СЛОВАРЬ",
+            Theme.SmallFont, Theme.Faint, Metrics.P(18), _compactPanel.Height - Metrics.P(18), 0.9f);
     }
 
     private void UpdateCompactMatches()
@@ -860,17 +860,9 @@ internal sealed class OverlayForm : Form
                 .Take(7)
                 .ToList();
 
-            if (starts.Count > 0)
-            {
-                items = starts;
-            }
-            else
-            {
-                items = _all
-                    .Where(w => w.Word.Contains(query, StringComparison.OrdinalIgnoreCase))
-                    .Take(7)
-                    .ToList();
-            }
+            items = starts.Count > 0
+                ? starts
+                : _all.Where(w => w.Word.Contains(query, StringComparison.OrdinalIgnoreCase)).Take(7).ToList();
         }
 
         _compactList.BeginUpdate();
@@ -887,9 +879,11 @@ internal sealed class OverlayForm : Form
         _compactList.Visible = items.Count > 0;
         if (items.Count > 0) _compactList.SelectedIndex = 0;
 
-        int height = Metrics.P(82) + (items.Count > 0 ? items.Count * _compactList.ItemHeight + Metrics.P(4) : 0);
+        int height = Metrics.P(84) + (items.Count > 0 ? items.Count * _compactList.ItemHeight + Metrics.P(4) : 0);
         Rectangle work = Screen.FromControl(this).WorkingArea;
-        Height = Math.Min(height, Math.Max(Metrics.P(82), work.Bottom - Top - Metrics.P(12)));
+        Height = Math.Min(height, Math.Max(Metrics.P(84), work.Bottom - Top - Metrics.P(12)));
+        LayoutCompact();
+        _compactPanel.Invalidate();
     }
 
     private void CompactSearch_KeyDown(object? sender, KeyEventArgs e)
@@ -932,17 +926,317 @@ internal sealed class OverlayForm : Form
         _compactSearch.Clear();
     }
 
-    // ================= горячие клавиши =================
+    private void SetCompactMode(bool on)
+    {
+        if (_compact == on || _compactPanel == null) return;
+
+        _compact = on;
+
+        if (on)
+        {
+            _settingsPanel.Visible = false;
+            _normalBounds = Bounds;
+            _root.Visible = false;
+            _compactPanel.Visible = true;
+            MinimumSize = Size.Empty;
+
+            var work = Screen.FromControl(this).WorkingArea;
+            Width = Metrics.P(470);
+            Height = Metrics.P(84);
+            Location = new Point(
+                work.Left + Math.Max(0, (work.Width - Width) / 2),
+                work.Top + Math.Max(0, work.Height / 4));
+
+            LayoutCompact();
+            _compactSearch.Clear();
+            UpdateCompactMatches();
+            ForceTopMost();
+            RaiseOverlay();
+            if (!_suppressActivation)
+            {
+                Activate();
+                _compactSearch.Focus();
+            }
+        }
+        else
+        {
+            _compactPanel.Visible = false;
+            _root.Visible = true;
+            MinimumSize = new Size(Metrics.P(460), Metrics.P(640));
+            Bounds = _normalBounds;
+            _compactSearch.Clear();
+            ForceTopMost();
+            RaiseOverlay();
+        }
+    }
+
+    // ================= настройки =================
+
+    private void BuildSettingsPanel()
+    {
+        _settingsPanel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Theme.Paper,
+            BackgroundImage = _grain,
+            BackgroundImageLayout = ImageLayout.Tile,
+            Visible = false
+        };
+        _settingsPanel.Paint += Settings_Paint;
+
+        _settingsBack = new Label
+        {
+            Text = "← НАЗАД",
+            Font = Theme.SmallBold,
+            ForeColor = Theme.Red,
+            AutoSize = true,
+            Cursor = Cursors.Hand
+        };
+        _settingsBack.Click += (_, _) => ShowSettings(false);
+
+        _setPreOpenChat = new CheckRow { Text = "Нажимать Enter перед словом (открыть чат)" };
+        _setTopMost = new CheckRow { Text = "Держать окно поверх всех окон" };
+        _setHotkeys = new CheckRow { Text = "Горячие клавиши F1–F4 для избранного" };
+
+        _setDelay = new NumericUpDown
+        {
+            Minimum = 0,
+            Maximum = 600,
+            Width = Metrics.P(70),
+            Height = Metrics.P(26),
+            BackColor = Theme.Paper,
+            ForeColor = Theme.Ink,
+            BorderStyle = BorderStyle.FixedSingle,
+            Font = Theme.UiFont
+        };
+
+        _setTestBox = new TextBox
+        {
+            BackColor = Theme.Paper,
+            ForeColor = Theme.Ink,
+            BorderStyle = BorderStyle.FixedSingle,
+            Font = new Font("Consolas", 10f),
+            Height = Metrics.P(28)
+        };
+
+        _setStatus = new Label
+        {
+            Text = string.Empty,
+            ForeColor = Theme.Muted,
+            Font = Theme.SmallFont,
+            AutoSize = true
+        };
+
+        _setPreOpenChat.Location = new Point(Metrics.P(28), Metrics.P(118));
+        _setTopMost.Location = new Point(Metrics.P(28), Metrics.P(152));
+        _setHotkeys.Location = new Point(Metrics.P(28), Metrics.P(186));
+        _setTestBox.Location = new Point(Metrics.P(28), Metrics.P(322));
+        _setStatus.Location = new Point(Metrics.P(28), Metrics.P(406));
+
+        var back = _settingsBack;
+        var testButton = MakeOutlineButton("НАПЕЧАТАТЬ ТЕСТ", Metrics.P(176));
+        testButton.Click += async (_, _) =>
+        {
+            _setTestBox.Clear();
+            _setTestBox.Focus();
+            await Task.Delay(400);
+            bool ok = Native.PasteText("nuke tank 123");
+            _setStatus.Text = ok ? "ввод через буфер работает" : "не удалось вставить текст";
+            _setStatus.ForeColor = ok ? Theme.Muted : Theme.Red;
+        };
+
+        var reset = MakeOutlineButton("СБРОСИТЬ ИЗБРАННОЕ", Metrics.P(196));
+        reset.Click += (_, _) =>
+        {
+            _settings.Favorites.Clear();
+            SaveSettings();
+            RegisterFavoriteHotkeys();
+            BuildCategories();
+            _list.Invalidate();
+            _setStatus.Text = "избранное очищено";
+            _setStatus.ForeColor = Theme.Muted;
+        };
+
+        var save = new Button
+        {
+            Text = "СОХРАНИТЬ",
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Theme.Red,
+            ForeColor = Theme.White,
+            Font = Theme.SmallBold,
+            Cursor = Cursors.Hand,
+            Size = new Size(Metrics.P(128), Metrics.P(34))
+        };
+        save.FlatAppearance.BorderSize = 0;
+        save.FlatAppearance.MouseOverBackColor = Theme.RedSoft;
+        save.Click += (_, _) => SaveSettingsFromControls();
+
+        _settingsPanel.Controls.AddRange(new Control[]
+        {
+            _settingsBack, _setPreOpenChat, _setTopMost, _setHotkeys, _setDelay,
+            _setTestBox, testButton, reset, save, _setStatus
+        });
+
+        _settingsPanel.Resize += (_, _) =>
+        {
+            int width = _settingsPanel.ClientSize.Width;
+            int contentWidth = Math.Max(Metrics.P(160), width - Metrics.P(56));
+            _settingsBack.Location = new Point(width - _settingsBack.Width - Metrics.P(28), Metrics.P(30));
+            _setPreOpenChat.Width = contentWidth;
+            _setTopMost.Width = contentWidth;
+            _setHotkeys.Width = contentWidth;
+            _setDelay.Location = new Point(width - _setDelay.Width - Metrics.P(28), Metrics.P(258));
+            _setTestBox.Width = Math.Max(Metrics.P(160), width - Metrics.P(160));
+            testButton.Location = new Point(Metrics.P(28), Metrics.P(360));
+            save.Location = new Point(width - save.Width - Metrics.P(28), _settingsPanel.Height - Metrics.P(70));
+            reset.Location = new Point(Metrics.P(28), _settingsPanel.Height - Metrics.P(70));
+            _settingsPanel.Invalidate();
+        };
+
+        Controls.Add(_settingsPanel);
+    }
+
+    private static Button MakeOutlineButton(string text, int width)
+    {
+        var b = new Button
+        {
+            Text = text,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Theme.Paper,
+            ForeColor = Theme.Ink,
+            Font = Theme.SmallBold,
+            Cursor = Cursors.Hand,
+            Size = new Size(width, Metrics.P(34))
+        };
+        b.FlatAppearance.BorderSize = 1;
+        b.FlatAppearance.BorderColor = Theme.Ink;
+        b.FlatAppearance.MouseOverBackColor = Theme.Hover;
+        return b;
+    }
+
+    private void Settings_Paint(object? sender, PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        int width = _settingsPanel.Width;
+
+        TextRenderer.DrawText(g, "НАСТРОЙКИ", Theme.Display, new Point(Metrics.P(25), Metrics.P(22)),
+            Theme.Ink, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+
+        Theme.DrawSpaced(g, "ИНТЕРФЕЙС · ВВОД · ГОРЯЧИЕ КЛАВИШИ", Theme.SmallFont, Theme.Faint,
+            Metrics.P(28), Metrics.P(74), 1.3f);
+
+        using (var pen = new Pen(Theme.Line))
+        {
+            g.DrawLine(pen, Metrics.P(28), Metrics.P(96), width - Metrics.P(28), Metrics.P(96));
+        }
+
+        // подписи строк
+        Theme.DrawSpaced(g, "ЗАДЕРЖКА ПЕРЕД ENTER, МС", Theme.SmallBold, Theme.Faint,
+            Metrics.P(28), Metrics.P(262), 1.2f);
+
+        Theme.DrawSpaced(g, "ПРОВЕРКА ВВОДА", Theme.SmallBold, Theme.Faint,
+            Metrics.P(28), Metrics.P(302), 1.2f);
+
+        Theme.DrawSpaced(g, "ВВОД", Theme.SmallBold, Theme.Faint, Metrics.P(28), Metrics.P(452), 1.4f);
+        using (var pen = new Pen(Theme.Line))
+        {
+            g.DrawLine(pen, Metrics.P(28), Metrics.P(470), Metrics.P(28) + Metrics.P(56), Metrics.P(470));
+        }
+
+        TextRenderer.DrawText(g,
+            "Текст попадает в игру вставкой через буфер обмена (Ctrl+V). Roblox не принимает эмуляцию клавиатуры, поэтому работает только вставка.",
+            Theme.SmallFont,
+            new Rectangle(Metrics.P(28), Metrics.P(480), Math.Max(Metrics.P(160), width - Metrics.P(190)), Metrics.P(58)),
+            Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+
+        if (_reiFigure != null)
+        {
+            int height = Metrics.P(430);
+            int artWidth = (int)(height * (_reiFigure.Width / (float)_reiFigure.Height));
+            var rect = new Rectangle(width - artWidth - Metrics.P(8), Metrics.P(330), artWidth, height);
+
+            using var attributes = new System.Drawing.Imaging.ImageAttributes();
+            var matrix = new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.30f };
+            attributes.SetColorMatrix(matrix);
+            g.DrawImage(_reiFigure, rect, 0, 0, _reiFigure.Width, _reiFigure.Height, GraphicsUnit.Pixel, attributes);
+
+            var fadeRect = new Rectangle(rect.X - Metrics.P(8), rect.Y, rect.Width + Metrics.P(16), Metrics.P(170));
+            using var fade = new LinearGradientBrush(fadeRect, Theme.Paper, Color.FromArgb(0, Theme.Paper), LinearGradientMode.Vertical);
+            g.FillRectangle(fade, fadeRect);
+        }
+    }
+
+    private void ShowSettings(bool on)
+    {
+        if (on && _compact) SetCompactMode(false);
+        if (on && !_settingsPanel.Visible) BuildCategories();
+
+        if (on)
+        {
+            _setPreOpenChat.Checked = _settings.PreOpenChat;
+            _setTopMost.Checked = _settings.TopMost;
+            _setHotkeys.Checked = _settings.FavoriteHotkeys;
+            _setDelay.Value = Math.Clamp(_settings.CharDelayMs, 0, 600);
+            _setTestBox.Clear();
+            _setStatus.Text = string.Empty;
+        }
+
+        _settingsPanel.Visible = on;
+        _root.Visible = !on && !_compact;
+        if (on)
+        {
+            ForceTopMost();
+            RaiseOverlay();
+        }
+        else
+        {
+            ForceTopMost();
+        }
+    }
+
+    private void SaveSettingsFromControls()
+    {
+        _settings.PreOpenChat = _setPreOpenChat.Checked;
+        _settings.TopMost = _setTopMost.Checked;
+        _settings.FavoriteHotkeys = _setHotkeys.Checked;
+        _settings.CharDelayMs = (int)_setDelay.Value;
+        SaveSettings();
+        RegisterFavoriteHotkeys();
+        BuildCategories();
+        RebuildList();
+        _header.Invalidate();
+        ShowSettings(false);
+        ForceTopMost();
+    }
+
+    // ================= прочее =================
+
+    private void SaveSettings() => _settings.Save(_settingsPath);
+
+    private void ForceTopMost()
+    {
+        if (!_settings.TopMost || !IsHandleCreated || !Visible) return;
+
+        bool alreadyTopMost = (Native.GetWindowLong(Handle, -20) & 0x8) != 0;
+        if (alreadyTopMost) return;
+
+        TopMost = false;
+        TopMost = true;
+    }
+
+    private void RaiseOverlay()
+    {
+        if (!_settings.TopMost || !IsHandleCreated || !Visible) return;
+        TopMost = false;
+        TopMost = true;
+        Native.BringWindowToTop(Handle);
+    }
 
     private void RegisterFavoriteHotkeys()
     {
         if (!IsHandleCreated) return;
 
-        for (int i = 0; i < 4; i++)
-        {
-            Native.UnregisterHotKey(Handle, HotkeyFavoriteBase + i);
-        }
-
+        for (int i = 0; i < 4; i++) Native.UnregisterHotKey(Handle, HotkeyFavoriteBase + i);
         if (!_settings.FavoriteHotkeys) return;
 
         int count = Math.Min(4, _settings.Favorites.Count);
@@ -961,19 +1255,6 @@ internal sealed class OverlayForm : Form
         if (entry != null) _ = SendWordAsync(entry);
     }
 
-    /// <summary>Перед отправкой по горячей клавише берём окно, которое сейчас в фокусе.</summary>
-    private void RefreshTargetFromForeground()
-    {
-        IntPtr foreground = Native.GetForegroundWindow();
-        if (foreground == IntPtr.Zero || foreground == Handle) return;
-
-        Native.GetWindowThreadProcessId(foreground, out uint pid);
-        if (pid == (uint)Environment.ProcessId) return;
-
-        _lastTarget = foreground;
-        _lastTargetName = DescribeProcess(pid);
-    }
-
     private void ToggleVisible()
     {
         if (Visible)
@@ -988,382 +1269,41 @@ internal sealed class OverlayForm : Form
         RaiseOverlay();
     }
 
-    private async Task SendWordAsync(WordEntry entry)
-    {
-        IntPtr target = _lastTarget;
-        if (target == IntPtr.Zero || target == Handle)
-        {
-            SetStatus("сначала откройте окно игры", true);
-            return;
-        }
-
-        try
-        {
-            if (!Native.IsWindow(target))
-            {
-                _lastTarget = IntPtr.Zero;
-                SetStatus("окно-цель закрыто — откройте игру", true);
-                return;
-            }
-
-            Native.ForceForeground(target);
-            await Task.Delay(220);
-
-            if (_settings.PreOpenChat)
-            {
-                Native.PressEnter();
-                await Task.Delay(240);
-            }
-
-            string text = (_settings.PrefixSlash ? "/" : string.Empty) + entry.Word;
-            bool pasted = Native.PasteText(text);
-
-            if (_settings.SendEnter)
-            {
-                await Task.Delay(Math.Max(80, _settings.CharDelayMs));
-                Native.PressEnter();
-            }
-
-            if (pasted)
-            {
-                SetStatus($"→ {entry.Word} · {_lastTargetName} · буфер");
-            }
-            else
-            {
-                SetStatus("буфер обмена занят другой программой", true);
-            }
-        }
-        catch (Exception ex)
-        {
-            SetStatus("ошибка ввода: " + ex.Message, true);
-        }
-    }
-
-    private void TrackTarget()
-    {
-        IntPtr foreground = Native.GetForegroundWindow();
-        if (foreground == IntPtr.Zero || foreground == Handle) return;
-
-        Native.GetWindowThreadProcessId(foreground, out uint pid);
-        if (pid == (uint)Environment.ProcessId) return;
-
-        if (foreground == _lastTarget) return;
-
-        _lastTarget = foreground;
-        _lastTargetName = DescribeProcess(pid);
-        ShowIdleStatus();
-    }
-
-    private static string DescribeProcess(uint pid)
+    private static Image? LoadArt(string name)
     {
         try
         {
-            using Process process = Process.GetProcessById((int)pid);
-            string name = process.ProcessName;
-            return name.Length > 22 ? name[..22] + "…" : name;
+            using System.IO.Stream? stream = typeof(OverlayForm).Assembly.GetManifestResourceStream("SyiOverlay." + name);
+            if (stream == null) return null;
+            using var image = Image.FromStream(stream);
+            return new Bitmap(image);
         }
         catch
         {
-            return "окно";
+            return null;
         }
     }
 
-    private void SetStatus(string text, bool error = false)
+    protected override void OnPaint(PaintEventArgs e)
     {
-        _status.Text = text;
-        _status.ForeColor = error ? Color.FromArgb(178, 58, 72) : Theme.Accent;
-        _statusTimer.Stop();
-        _statusTimer.Start();
-    }
-
-    private void ShowIdleStatus()
-    {
-        _status.Text = _lastTarget == IntPtr.Zero ? "цель: откройте игру" : "цель: " + _lastTargetName;
-        _status.ForeColor = Theme.Dim;
-    }
-
-    private void ForceTopMost()
-    {
-        if (!_settings.TopMost || !IsHandleCreated || !Visible) return;
-
-        bool alreadyTopMost = (Native.GetWindowLong(Handle, -20) & 0x8) != 0;
-        if (!alreadyTopMost)
-        {
-            // Сброс и повторная установка через свойство WinForms — надёжнее прямого SetWindowPos
-            TopMost = false;
-            TopMost = true;
-        }
-    }
-
-    /// <summary>Поднять окно наверх в полосе topmost (по F8 и после показа).</summary>
-    private void RaiseOverlay()
-    {
-        if (!_settings.TopMost || !IsHandleCreated || !Visible) return;
-        TopMost = false;
-        TopMost = true;
-        Native.BringWindowToTop(Handle);
-    }
-
-    private void SaveSettings() => _settings.Save(_settingsPath);
-
-    // ================= настройки внутри окна =================
-
-    private void BuildSettingsPanel()
-    {
-        _settingsPanel = new Panel
-        {
-            Dock = DockStyle.Fill,
-            BackColor = Theme.Bg,
-            Visible = false
-        };
-
-        int x = Metrics.P(18);
-        int y = Metrics.P(16);
-
-        var title = new Label
-        {
-            Text = "НАСТРОЙКИ",
-            Font = Theme.TitleFont,
-            ForeColor = Theme.Accent,
-            AutoSize = true,
-            Location = new Point(x, y)
-        };
-
-        var hint = new Label
-        {
-            Text = "Изменения применятся после «Сохранить».",
-            Font = Theme.SmallFont,
-            ForeColor = Theme.Dim,
-            AutoSize = true,
-            Location = new Point(x, y + Metrics.P(24))
-        };
-
-        var back = MakePageButton("← Назад", Metrics.P(92), Metrics.P(28));
-        back.Click += (_, _) => ShowSettings(false);
-
-        _setPreOpenChat = MakeSettingCheck("Нажимать Enter перед словом (открыть чат)", new Point(x, y + Metrics.P(58)));
-        _setTopMost = MakeSettingCheck("Держать окно поверх всех окон", new Point(x, y + Metrics.P(90)));
-        _setHotkeys = MakeSettingCheck("Горячие клавиши F1–F4 для избранного", new Point(x, y + Metrics.P(122)));
-
-        var delayLabel = new Label
-        {
-            Text = "Задержка перед Enter, мс:",
-            ForeColor = Theme.Muted,
-            Font = Theme.UiFont,
-            AutoSize = true,
-            Location = new Point(x, y + Metrics.P(168))
-        };
-
-        _setDelay = new NumericUpDown
-        {
-            Minimum = 0,
-            Maximum = 600,
-            Width = Metrics.P(64),
-            Height = Metrics.P(24),
-            BackColor = Theme.Panel2,
-            ForeColor = Theme.Text,
-            BorderStyle = BorderStyle.FixedSingle,
-            Font = Theme.UiFont,
-            Location = new Point(x + Metrics.P(250), y + Metrics.P(164))
-        };
-
-        var testLabel = new Label
-        {
-            Text = "Проверка ввода: нажмите кнопку и посмотрите на поле ниже.",
-            ForeColor = Theme.Muted,
-            Font = Theme.SmallFont,
-            AutoSize = true,
-            Location = new Point(x, y + Metrics.P(204))
-        };
-
-        _setTestBox = new TextBox
-        {
-            BackColor = Theme.Panel2,
-            ForeColor = Theme.Text,
-            BorderStyle = BorderStyle.FixedSingle,
-            Font = new Font("Consolas", 10f),
-            Location = new Point(x, y + Metrics.P(226)),
-            Width = Metrics.P(420),
-            Height = Metrics.P(26)
-        };
-
-        var testButton = new Button
-        {
-            Text = "Напечатать тест",
-            Location = new Point(x, y + Metrics.P(262)),
-            Size = new Size(Metrics.P(150), Metrics.P(28)),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Theme.Panel2,
-            ForeColor = Theme.Text,
-            Font = Theme.SmallFont,
-            Cursor = Cursors.Hand
-        };
-        testButton.FlatAppearance.BorderSize = 1;
-        testButton.FlatAppearance.BorderColor = Theme.Line;
-        testButton.FlatAppearance.MouseOverBackColor = Theme.Hover;
-        testButton.Click += async (_, _) =>
-        {
-            _setTestBox.Clear();
-            _setTestBox.Focus();
-            await Task.Delay(400);
-            bool ok = Native.PasteText("nuke tank 123");
-            _setStatus.Text = ok ? "ввод через буфер работает" : "не удалось вставить текст";
-            _setStatus.ForeColor = ok ? Theme.Accent : Color.FromArgb(178, 58, 72);
-        };
-
-        _setStatus = new Label
-        {
-            Text = string.Empty,
-            ForeColor = Theme.Dim,
-            Font = Theme.SmallFont,
-            AutoSize = true,
-            Location = new Point(x + Metrics.P(162), y + Metrics.P(268))
-        };
-
-        var reset = new Button
-        {
-            Text = "Сбросить избранное",
-            Location = new Point(x, y + Metrics.P(310)),
-            Size = new Size(Metrics.P(180), Metrics.P(28)),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Theme.Panel2,
-            ForeColor = Theme.Muted,
-            Font = Theme.SmallFont,
-            Cursor = Cursors.Hand
-        };
-        reset.FlatAppearance.BorderSize = 1;
-        reset.FlatAppearance.BorderColor = Theme.Line;
-        reset.FlatAppearance.MouseOverBackColor = Theme.Hover;
-        reset.Click += (_, _) =>
-        {
-            _settings.Favorites.Clear();
-            SaveSettings();
-            RegisterFavoriteHotkeys();
-            _list.Invalidate();
-            SetSettingsStatus("избранное очищено");
-        };
-
-        var save = new Button
-        {
-            Text = "Сохранить",
-            Size = new Size(Metrics.P(130), Metrics.P(30)),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Theme.Accent,
-            ForeColor = Theme.White,
-            Font = Theme.UiFont,
-            Cursor = Cursors.Hand
-        };
-        save.FlatAppearance.BorderSize = 0;
-        save.Click += (_, _) => SaveSettingsFromControls();
-
-        var close = MakePageButton("×", Metrics.P(28), Metrics.P(28));
-        close.Visible = false;
-        close.Click += (_, _) => Close();
-
-        _settingsPanel.Controls.AddRange(new Control[]
-        {
-            title, hint, back, _setPreOpenChat, _setTopMost, _setHotkeys,
-            delayLabel, _setDelay, testLabel, _setTestBox, testButton, _setStatus, reset, save, close
-        });
-
-        _settingsPanel.Paint += (_, e) =>
-        {
-            using var pen = new Pen(Theme.Line);
-            e.Graphics.DrawLine(pen, Metrics.P(18), y + Metrics.P(46), _settingsPanel.Width - Metrics.P(18), y + Metrics.P(46));
-
-            if (_reiFigure == null) return;
-
-            int height = Metrics.P(430);
-            int width = (int)(height * (_reiFigure.Width / (float)_reiFigure.Height));
-            var rect = new Rectangle(
-                _settingsPanel.Width - width - Metrics.P(4),
-                _settingsPanel.Height - height + Metrics.P(60),
-                width,
-                height);
-
-            using var attributes = new System.Drawing.Imaging.ImageAttributes();
-            var matrix = new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.32f };
-            attributes.SetColorMatrix(matrix);
-            e.Graphics.DrawImage(_reiFigure, rect, 0, 0, _reiFigure.Width, _reiFigure.Height,
-                GraphicsUnit.Pixel, attributes);
-
-            // мягкое растворение верхнего края, чтобы фигура не обрывалась линией
-            var fadeRect = new Rectangle(rect.X - Metrics.P(6), rect.Y, rect.Width + Metrics.P(12), Metrics.P(150));
-            using var fade = new System.Drawing.Drawing2D.LinearGradientBrush(
-                fadeRect, Theme.Bg, Color.FromArgb(0, Theme.Bg), System.Drawing.Drawing2D.LinearGradientMode.Vertical);
-            e.Graphics.FillRectangle(fade, fadeRect);
-        };
-
-        _settingsPanel.Resize += (_, _) =>
-        {
-            int width = _settingsPanel.ClientSize.Width;
-            back.Location = new Point(width - back.Width - Metrics.P(18), y);
-            close.Location = new Point(width - close.Width - Metrics.P(18), y + Metrics.P(34));
-            _setTestBox.Width = Math.Max(Metrics.P(120), width - x * 2 - Metrics.P(120));
-            _setDelay.Location = new Point(width - _setDelay.Width - Metrics.P(18), y + Metrics.P(164));
-            save.Location = new Point(width - save.Width - Metrics.P(18), y + Metrics.P(308));
-            _settingsPanel.Invalidate();
-        };
-
-        Controls.Add(_settingsPanel);
-    }
-
-    private CheckBox MakeSettingCheck(string text, Point location)
-    {
-        return new CheckBox
-        {
-            Text = text,
-            Location = location,
-            Size = new Size(Metrics.P(430), Metrics.P(24)),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Theme.Bg,
-            ForeColor = Theme.Text,
-            Font = Theme.UiFont
-        };
-    }
-
-    private void SetSettingsStatus(string text)
-    {
-        _setStatus.Text = text;
-        _setStatus.ForeColor = Theme.AccentSoft;
-    }
-
-    private void ShowSettings(bool on)
-    {
-        if (on && _compact) SetCompactMode(false);
-
-        if (on)
-        {
-            _setPreOpenChat.Checked = _settings.PreOpenChat;
-            _setTopMost.Checked = _settings.TopMost;
-            _setHotkeys.Checked = _settings.FavoriteHotkeys;
-            _setDelay.Value = Math.Clamp(_settings.CharDelayMs, 0, 600);
-            _setTestBox.Clear();
-            _setStatus.Text = string.Empty;
-        }
-
-        _settingsPanel.Visible = on;
-        _root.Visible = !on && !_compact;
-        if (!on) ForceTopMost();
-    }
-
-    private void SaveSettingsFromControls()
-    {
-        _settings.PreOpenChat = _setPreOpenChat.Checked;
-        _settings.TopMost = _setTopMost.Checked;
-        _settings.FavoriteHotkeys = _setHotkeys.Checked;
-        _settings.CharDelayMs = (int)_setDelay.Value;
-        SaveSettings();
-        UpdateToggles();
-        RegisterFavoriteHotkeys();
-        RebuildList();
-        ShowSettings(false);
-        ForceTopMost();
+        base.OnPaint(e);
+        using var pen = new Pen(Theme.Line);
+        e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
     }
 
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        LayoutSearch();
+        UpdateSearchHint();
+        if (_startInSettings) ShowSettings(true);
+        if (_startCompact)
+        {
+            _suppressActivation = true;
+            SetCompactMode(true);
+            _suppressActivation = false;
+        }
+
         ForceTopMost();
         RaiseOverlay();
     }

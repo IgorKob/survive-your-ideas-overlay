@@ -14,7 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Assets\rei_banner.png" LogicalName="SyiOverlay.rei_banner.png" />
+    <EmbeddedResource Include="Assets\rei_face.png" LogicalName="SyiOverlay.rei_face.png" />
     <EmbeddedResource Include="Assets\rei_figure.png" LogicalName="SyiOverlay.rei_figure.png" />
   </ItemGroup>
 
