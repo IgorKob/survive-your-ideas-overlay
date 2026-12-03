@@ -1,0 +1,15 @@
+# build output
+bin/
+obj/
+dist/
+*.user
+*.suo
+
+# local settings and logs
+settings.json
+dump.txt
+sendto.log
+*.log
+
+# release archives
+*.zip
