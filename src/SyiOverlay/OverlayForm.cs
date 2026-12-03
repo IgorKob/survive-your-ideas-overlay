@@ -32,15 +32,15 @@ internal sealed class OverlayForm : Form
     private BufferedListBox _compactList = null!;
 
     private Panel _settingsPanel = null!;
-    private CheckBox _setClipboard = null!;
     private CheckBox _setPreOpenChat = null!;
     private CheckBox _setTopMost = null!;
     private CheckBox _setHotkeys = null!;
     private NumericUpDown _setDelay = null!;
     private TextBox _setTestBox = null!;
     private Label _setStatus = null!;
-    private readonly List<Button> _methodButtons = new();
-    private string _inputMethod = "auto";
+
+    private readonly Image? _reiBanner;
+    private readonly Image? _reiFigure;
 
     private string? _category;
     private bool _favoritesOnly;
@@ -61,12 +61,14 @@ internal sealed class OverlayForm : Form
         _all = all;
         _settings = settings;
         _settingsPath = settingsPath;
+        _reiBanner = LoadArt("rei_banner.png");
+        _reiFigure = LoadArt("rei_figure.png");
 
         Text = "SYI Overlay — словарь Survive Your Ideas";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
-        Size = new Size(Metrics.P(492), Metrics.P(672));
-        MinimumSize = new Size(Metrics.P(420), Metrics.P(500));
+        Size = new Size(Metrics.P(500), Metrics.P(760));
+        MinimumSize = new Size(Metrics.P(430), Metrics.P(580));
         BackColor = Theme.Bg;
         ForeColor = Theme.Text;
         KeyPreview = true;
@@ -90,11 +92,11 @@ internal sealed class OverlayForm : Form
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Metrics.P(126)));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(48)));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(160)));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(48)));
 
-        Panel header = BuildHeader();
+        Panel header = BuildBanner();
         root.Controls.Add(header, 0, 0);
         root.SetColumnSpan(header, 2);
 
@@ -141,8 +143,8 @@ internal sealed class OverlayForm : Form
         {
             Text = "ПОИСК",
             Dock = DockStyle.Fill,
-            ForeColor = Theme.Dim,
-            Font = new Font("Segoe UI", 7.75f, FontStyle.Bold),
+            ForeColor = Theme.Accent,
+            Font = Theme.SmallBoldFont,
             TextAlign = ContentAlignment.MiddleLeft
         };
 
@@ -151,6 +153,11 @@ internal sealed class OverlayForm : Form
             Dock = DockStyle.Fill,
             BackColor = Theme.Panel2,
             Padding = new Padding(Metrics.P(9), Metrics.P(6), Metrics.P(9), Metrics.P(5))
+        };
+        searchBox.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Theme.Line);
+            e.Graphics.DrawRectangle(pen, 0, 0, searchBox.Width - 1, searchBox.Height - 1);
         };
         _search = new TextBox
         {
@@ -172,7 +179,7 @@ internal sealed class OverlayForm : Form
             Dock = DockStyle.Fill,
             DrawMode = DrawMode.OwnerDrawFixed,
             BorderStyle = BorderStyle.None,
-            BackColor = Theme.Bg,
+            BackColor = Theme.Panel2,
             ForeColor = Theme.Text,
             IntegralHeight = false,
             Font = Theme.UiFont,
@@ -214,7 +221,7 @@ internal sealed class OverlayForm : Form
         _status = new Label
         {
             AutoEllipsis = true,
-            ForeColor = Theme.Dim,
+            ForeColor = Theme.Muted,
             Font = Theme.SmallFont,
             TextAlign = ContentAlignment.MiddleLeft,
             Location = new Point(Metrics.P(160), Metrics.P(13)),
@@ -223,7 +230,7 @@ internal sealed class OverlayForm : Form
 
         _count = new Label
         {
-            ForeColor = Theme.Dim,
+            ForeColor = Theme.Muted,
             Font = Theme.SmallFont,
             TextAlign = ContentAlignment.MiddleRight,
             Size = new Size(Metrics.P(54), Metrics.P(22)),
@@ -278,44 +285,95 @@ internal sealed class OverlayForm : Form
         return Math.Max(Metrics.P(40), word + desc + Metrics.P(11));
     }
 
-    private Panel BuildHeader()
+    private static Image? LoadArt(string name)
     {
-        var header = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Padding = Padding.Empty };
+        try
+        {
+            using System.IO.Stream? stream = typeof(OverlayForm).Assembly.GetManifestResourceStream("SyiOverlay." + name);
+            if (stream == null) return null;
+            using var image = Image.FromStream(stream);
+            return new Bitmap(image);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private Panel BuildBanner()
+    {
+        var banner = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Bg, Padding = Padding.Empty };
+
+        var code = new Label
+        {
+            Text = "EVA-00 · WORD INDEX",
+            Font = Theme.SmallBoldFont,
+            ForeColor = Theme.AccentSoft,
+            AutoSize = true,
+            Location = new Point(Metrics.P(18), Metrics.P(14))
+        };
 
         var title = new Label
         {
             Text = "SURVIVE YOUR IDEAS",
             Font = Theme.TitleFont,
-            ForeColor = Theme.Accent,
+            BackColor = Theme.Accent,
+            ForeColor = Theme.White,
+            TextAlign = ContentAlignment.MiddleCenter,
             AutoSize = false,
-            Location = new Point(Metrics.P(14), Metrics.P(7)),
-            Size = new Size(Metrics.P(250), Metrics.P(18))
+            Location = new Point(Metrics.P(18), Metrics.P(32)),
+            Size = new Size(Metrics.P(214), Metrics.P(26))
         };
+
         var subtitle = new Label
         {
-            Text = $"{_all.Count} слов · F8 скрыть · F9 поиск",
+            Text = $"{_all.Count} слов · клик по слову = ввод",
             Font = Theme.SmallFont,
-            ForeColor = Theme.Dim,
-            AutoSize = false,
-            Location = new Point(Metrics.P(14), Metrics.P(25)),
-            Size = new Size(Metrics.P(320), Metrics.P(16))
+            ForeColor = Theme.Muted,
+            AutoSize = true,
+            Location = new Point(Metrics.P(18), Metrics.P(68))
         };
 
-        var compact = MakeGhostButton("▭", Metrics.P(32));
-        var close = MakeGhostButton("✕", Metrics.P(32));
-        var min = MakeGhostButton("—", Metrics.P(32));
-
-        header.Controls.Add(title);
-        header.Controls.Add(subtitle);
-        header.Controls.Add(compact);
-        header.Controls.Add(min);
-        header.Controls.Add(close);
-
-        header.Resize += (_, _) =>
+        var hints = new Label
         {
-            close.Location = new Point(header.Width - close.Width - Metrics.P(8), Metrics.P(8));
-            min.Location = new Point(close.Location.X - min.Width - Metrics.P(4), Metrics.P(8));
-            compact.Location = new Point(min.Location.X - compact.Width - Metrics.P(4), Metrics.P(8));
+            Text = "F8 скрыть · F9 поиск · F1–F4 избранное",
+            Font = Theme.SmallFont,
+            ForeColor = Theme.Dim,
+            AutoSize = true,
+            Location = new Point(Metrics.P(18), Metrics.P(84))
+        };
+
+        var compact = MakePageButton("▭", Metrics.P(28), Metrics.P(24));
+        var min = MakePageButton("—", Metrics.P(28), Metrics.P(24));
+        var close = MakePageButton("✕", Metrics.P(28), Metrics.P(24));
+
+        banner.Controls.Add(code);
+        banner.Controls.Add(title);
+        banner.Controls.Add(subtitle);
+        banner.Controls.Add(hints);
+        banner.Controls.Add(compact);
+        banner.Controls.Add(min);
+        banner.Controls.Add(close);
+
+        banner.Paint += (_, e) =>
+        {
+            if (_reiBanner != null)
+            {
+                int artHeight = Metrics.P(250);
+                int artWidth = (int)(artHeight * (_reiBanner.Width / (float)_reiBanner.Height));
+                e.Graphics.DrawImage(_reiBanner,
+                    new Rectangle(banner.Width - artWidth - Metrics.P(16), -Metrics.P(6), artWidth, artHeight));
+            }
+
+            using var pen = new Pen(Theme.Line);
+            e.Graphics.DrawLine(pen, Metrics.P(18), banner.Height - 1, banner.Width - Metrics.P(18), banner.Height - 1);
+        };
+
+        banner.Resize += (_, _) =>
+        {
+            close.Location = new Point(banner.Width - close.Width - Metrics.P(12), Metrics.P(10));
+            min.Location = new Point(close.Location.X - min.Width - Metrics.P(6), Metrics.P(10));
+            compact.Location = new Point(min.Location.X - compact.Width - Metrics.P(6), Metrics.P(10));
         };
 
         close.Click += (_, _) => Close();
@@ -331,10 +389,33 @@ internal sealed class OverlayForm : Form
             }
         }
 
-        header.MouseDown += Drag;
+        banner.MouseDown += Drag;
         title.MouseDown += Drag;
         subtitle.MouseDown += Drag;
-        return header;
+        hints.MouseDown += Drag;
+        code.MouseDown += Drag;
+        return banner;
+    }
+
+    private static Button MakePageButton(string text, int width, int height)
+    {
+        var b = new Button
+        {
+            Text = text,
+            Width = width,
+            Height = height,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Theme.Panel2,
+            ForeColor = Theme.Text,
+            Font = Theme.UiFont,
+            Cursor = Cursors.Hand,
+            TabStop = false
+        };
+        b.FlatAppearance.BorderSize = 1;
+        b.FlatAppearance.BorderColor = Theme.Line;
+        b.FlatAppearance.MouseOverBackColor = Theme.Hover;
+        b.FlatAppearance.MouseDownBackColor = Theme.Selected;
+        return b;
     }
 
     private static Button MakeGhostButton(string text, int width)
@@ -369,8 +450,9 @@ internal sealed class OverlayForm : Form
             Cursor = Cursors.Hand,
             TabStop = false
         };
-        b.FlatAppearance.BorderSize = 0;
-        b.FlatAppearance.MouseOverBackColor = Theme.Panel2;
+        b.FlatAppearance.BorderSize = 1;
+        b.FlatAppearance.BorderColor = Theme.Line;
+        b.FlatAppearance.MouseOverBackColor = Theme.Hover;
         b.FlatAppearance.MouseDownBackColor = Theme.Selected;
         StyleToggle(b, on);
         return b;
@@ -378,8 +460,8 @@ internal sealed class OverlayForm : Form
 
     private static void StyleToggle(Button b, bool on)
     {
-        b.BackColor = on ? Color.FromArgb(45, 58, 108) : Theme.Panel2;
-        b.ForeColor = on ? Theme.AccentSoft : Theme.Dim;
+        b.BackColor = on ? Theme.Accent : Theme.Panel2;
+        b.ForeColor = on ? Theme.White : Theme.Muted;
     }
 
     private void UpdateToggles()
@@ -418,8 +500,14 @@ internal sealed class OverlayForm : Form
             Tag = key ?? "ALL"
         };
         b.FlatAppearance.BorderSize = 0;
-        b.FlatAppearance.MouseOverBackColor = Theme.Panel2;
+        b.FlatAppearance.MouseOverBackColor = Theme.Hover;
         b.FlatAppearance.MouseDownBackColor = Theme.Selected;
+        b.Paint += (_, e) =>
+        {
+            if (b.BackColor != Theme.Panel2) return;
+            using var brush = new SolidBrush(Theme.Accent);
+            e.Graphics.FillRectangle(brush, 0, 0, Metrics.P(3), b.Height);
+        };
         b.Click += (_, _) =>
         {
             _favoritesOnly = favorites;
@@ -439,8 +527,9 @@ internal sealed class OverlayForm : Form
             bool active = b.Tag?.ToString() == "★FAV"
                 ? _favoritesOnly
                 : !_favoritesOnly && b.Tag?.ToString() == (_category ?? "ALL");
-            b.BackColor = active ? Theme.Selected : Theme.Panel;
-            b.ForeColor = active ? Theme.Text : Theme.Muted;
+            b.BackColor = active ? Theme.Panel2 : Theme.Panel;
+            b.ForeColor = active ? Theme.Accent : Theme.Muted;
+            b.Invalidate();
         }
     }
 
@@ -508,10 +597,16 @@ internal sealed class OverlayForm : Form
 
     private void DrawRow(Graphics g, Rectangle bounds, WordEntry entry, bool selected, bool hover)
     {
-        Color back = selected ? Theme.Selected : (hover ? Theme.Hover : Theme.Bg);
+        Color back = selected ? Theme.Selected : (hover ? Theme.Hover : Theme.Panel2);
         using (var brush = new SolidBrush(back))
         {
             g.FillRectangle(brush, bounds);
+        }
+
+        if (selected)
+        {
+            using var accentBrush = new SolidBrush(Theme.Accent);
+            g.FillRectangle(accentBrush, bounds.Left, bounds.Top, Metrics.P(3), bounds.Height);
         }
 
         using (var pen = new Pen(Theme.Line))
@@ -519,7 +614,7 @@ internal sealed class OverlayForm : Form
             g.DrawLine(pen, bounds.Left + Metrics.P(12), bounds.Bottom - 1, bounds.Right - Metrics.P(12), bounds.Bottom - 1);
         }
 
-        int left = bounds.Left + Metrics.P(13);
+        int left = bounds.Left + Metrics.P(15);
         int right = bounds.Right - Metrics.P(10);
         int top = bounds.Top + Metrics.P(3);
         int wordHeight = (int)Math.Ceiling(Theme.WordFont.GetHeight());
@@ -537,7 +632,7 @@ internal sealed class OverlayForm : Form
         var descRect = new Rectangle(left, top + wordHeight, Math.Max(Metrics.P(10), right - left - Metrics.P(2)), descHeight);
 
         TextRenderer.DrawText(g, entry.Word, Theme.WordFont, wordRect,
-            entry.IsMeta ? Theme.AccentSoft : Theme.Text,
+            entry.IsMeta ? Theme.Accent : Theme.Text,
             TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
 
         TextRenderer.DrawText(g, entry.Description, Theme.DescFont, descRect, Theme.Muted,
@@ -556,9 +651,9 @@ internal sealed class OverlayForm : Form
             x -= Metrics.P(28);
             var badgeRect = new Rectangle(x, top, Metrics.P(24), wordHeight);
             using var path = RoundedRect(badgeRect, Metrics.P(4));
-            using var badgeBrush = new SolidBrush(Theme.Panel2);
+            using var badgeBrush = new SolidBrush(Color.FromArgb(233, 225, 244));
             g.FillPath(badgeBrush, path);
-            TextRenderer.DrawText(g, "F" + (favoriteIndex + 1), Theme.SmallFont, badgeRect, Theme.AccentSoft,
+            TextRenderer.DrawText(g, "F" + (favoriteIndex + 1), Theme.SmallBoldFont, badgeRect, Theme.Accent,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
     }
@@ -652,6 +747,11 @@ internal sealed class OverlayForm : Form
             Padding = new Padding(Metrics.P(10), Metrics.P(9), Metrics.P(10), Metrics.P(6)),
             Margin = Padding.Empty
         };
+        box.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Theme.Line);
+            e.Graphics.DrawRectangle(pen, 0, 0, box.Width - 1, box.Height - 1);
+        };
 
         _compactSearch = new TextBox
         {
@@ -671,7 +771,7 @@ internal sealed class OverlayForm : Form
             Dock = DockStyle.Fill,
             DrawMode = DrawMode.OwnerDrawFixed,
             BorderStyle = BorderStyle.None,
-            BackColor = Theme.Bg,
+            BackColor = Theme.Panel2,
             ForeColor = Theme.Text,
             IntegralHeight = false,
             Font = Theme.UiFont,
@@ -890,20 +990,6 @@ internal sealed class OverlayForm : Form
 
     private async Task SendWordAsync(WordEntry entry)
     {
-        if (_settings.ClipboardMode)
-        {
-            try
-            {
-                Clipboard.SetText(entry.Word);
-                SetStatus("скопировано: " + entry.Word);
-            }
-            catch (Exception ex)
-            {
-                SetStatus("буфер обмена недоступен: " + ex.Message, true);
-            }
-            return;
-        }
-
         IntPtr target = _lastTarget;
         if (target == IntPtr.Zero || target == Handle)
         {
@@ -930,22 +1016,21 @@ internal sealed class OverlayForm : Form
             }
 
             string text = (_settings.PrefixSlash ? "/" : string.Empty) + entry.Word;
-            string method = EffectiveMethod();
-            int sent = TypeTextByMethod(text, method);
+            bool pasted = Native.PasteText(text);
 
             if (_settings.SendEnter)
             {
-                await Task.Delay(method == "paste" ? 180 : 40);
+                await Task.Delay(Math.Max(80, _settings.CharDelayMs));
                 Native.PressEnter();
             }
 
-            if (sent > 0)
+            if (pasted)
             {
-                SetStatus($"→ {entry.Word} · {_lastTargetName} · {MethodLabel(method)}");
+                SetStatus($"→ {entry.Word} · {_lastTargetName} · буфер");
             }
             else
             {
-                SetStatus("ввод заблокирован — попробуйте «Буфер» в настройках", true);
+                SetStatus("буфер обмена занят другой программой", true);
             }
         }
         catch (Exception ex)
@@ -953,50 +1038,6 @@ internal sealed class OverlayForm : Form
             SetStatus("ошибка ввода: " + ex.Message, true);
         }
     }
-
-    private string EffectiveMethod()
-    {
-        string method = _settings.InputMethod;
-        if (string.IsNullOrEmpty(method) || method == "auto")
-        {
-            return IsTargetRoblox() ? "paste" : "unicode";
-        }
-
-        return method;
-    }
-
-    private bool IsTargetRoblox()
-    {
-        if (_lastTarget == IntPtr.Zero) return false;
-
-        try
-        {
-            Native.GetWindowThreadProcessId(_lastTarget, out uint pid);
-            using Process process = Process.GetProcessById((int)pid);
-            return process.ProcessName.Contains("Roblox", StringComparison.OrdinalIgnoreCase);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private int TypeTextByMethod(string text, string method)
-    {
-        return method switch
-        {
-            "paste" => Native.PasteText(text) ? text.Length : 0,
-            "vk" => Native.TypeTextVk(text, Math.Max(_settings.CharDelayMs, 12)),
-            _ => Native.TypeText(text, _settings.CharDelayMs)
-        };
-    }
-
-    private static string MethodLabel(string method) => method switch
-    {
-        "paste" => "буфер",
-        "vk" => "клавиши",
-        _ => "unicode"
-    };
 
     private void TrackTarget()
     {
@@ -1030,7 +1071,7 @@ internal sealed class OverlayForm : Form
     private void SetStatus(string text, bool error = false)
     {
         _status.Text = text;
-        _status.ForeColor = error ? Color.FromArgb(255, 122, 122) : Theme.AccentSoft;
+        _status.ForeColor = error ? Color.FromArgb(178, 58, 72) : Theme.Accent;
         _statusTimer.Stop();
         _statusTimer.Start();
     }
@@ -1077,7 +1118,7 @@ internal sealed class OverlayForm : Form
         };
 
         int x = Metrics.P(18);
-        int y = Metrics.P(14);
+        int y = Metrics.P(16);
 
         var title = new Label
         {
@@ -1097,58 +1138,33 @@ internal sealed class OverlayForm : Form
             Location = new Point(x, y + Metrics.P(24))
         };
 
-        var back = MakeGhostButton("← Назад", Metrics.P(96));
-        back.Height = Metrics.P(28);
+        var back = MakePageButton("← Назад", Metrics.P(92), Metrics.P(28));
         back.Click += (_, _) => ShowSettings(false);
 
-        _setClipboard = MakeSettingCheck("Копировать слово в буфер, а не печатать", new Point(x, y + Metrics.P(56)));
-        _setPreOpenChat = MakeSettingCheck("Нажимать Enter перед словом (открыть чат)", new Point(x, y + Metrics.P(88)));
-        _setTopMost = MakeSettingCheck("Держать окно поверх всех окон", new Point(x, y + Metrics.P(120)));
-        _setHotkeys = MakeSettingCheck("Горячие клавиши F1–F4 для избранного", new Point(x, y + Metrics.P(152)));
-
-        var methodLabel = new Label
-        {
-            Text = "Способ ввода:",
-            ForeColor = Theme.Muted,
-            Font = Theme.UiFont,
-            AutoSize = true,
-            Location = new Point(x, y + Metrics.P(188))
-        };
-
-        var methodAuto = MakeMethodButton("Авто", "auto", new Point(x, y + Metrics.P(210)), Metrics.P(96));
-        var methodVk = MakeMethodButton("Клавиши", "vk", new Point(x + Metrics.P(104), y + Metrics.P(210)), Metrics.P(96));
-        var methodPaste = MakeMethodButton("Буфер", "paste", new Point(x + Metrics.P(208), y + Metrics.P(210)), Metrics.P(96));
-        var methodUnicode = MakeMethodButton("Unicode", "unicode", new Point(x + Metrics.P(312), y + Metrics.P(210)), Metrics.P(96));
-
-        var methodHint = new Label
-        {
-            Text = "Авто: Roblox — вставка через буфер, остальные — Unicode.",
-            ForeColor = Theme.Dim,
-            Font = Theme.SmallFont,
-            AutoSize = true,
-            Location = new Point(x, y + Metrics.P(240))
-        };
+        _setPreOpenChat = MakeSettingCheck("Нажимать Enter перед словом (открыть чат)", new Point(x, y + Metrics.P(58)));
+        _setTopMost = MakeSettingCheck("Держать окно поверх всех окон", new Point(x, y + Metrics.P(90)));
+        _setHotkeys = MakeSettingCheck("Горячие клавиши F1–F4 для избранного", new Point(x, y + Metrics.P(122)));
 
         var delayLabel = new Label
         {
-            Text = "Задержка между символами, мс:",
+            Text = "Задержка перед Enter, мс:",
             ForeColor = Theme.Muted,
             Font = Theme.UiFont,
             AutoSize = true,
-            Location = new Point(x, y + Metrics.P(274))
+            Location = new Point(x, y + Metrics.P(168))
         };
 
         _setDelay = new NumericUpDown
         {
             Minimum = 0,
-            Maximum = 60,
+            Maximum = 600,
             Width = Metrics.P(64),
             Height = Metrics.P(24),
             BackColor = Theme.Panel2,
             ForeColor = Theme.Text,
             BorderStyle = BorderStyle.FixedSingle,
             Font = Theme.UiFont,
-            Location = new Point(x + Metrics.P(250), y + Metrics.P(270))
+            Location = new Point(x + Metrics.P(250), y + Metrics.P(164))
         };
 
         var testLabel = new Label
@@ -1157,7 +1173,7 @@ internal sealed class OverlayForm : Form
             ForeColor = Theme.Muted,
             Font = Theme.SmallFont,
             AutoSize = true,
-            Location = new Point(x, y + Metrics.P(308))
+            Location = new Point(x, y + Metrics.P(204))
         };
 
         _setTestBox = new TextBox
@@ -1166,7 +1182,7 @@ internal sealed class OverlayForm : Form
             ForeColor = Theme.Text,
             BorderStyle = BorderStyle.FixedSingle,
             Font = new Font("Consolas", 10f),
-            Location = new Point(x, y + Metrics.P(330)),
+            Location = new Point(x, y + Metrics.P(226)),
             Width = Metrics.P(420),
             Height = Metrics.P(26)
         };
@@ -1174,7 +1190,7 @@ internal sealed class OverlayForm : Form
         var testButton = new Button
         {
             Text = "Напечатать тест",
-            Location = new Point(x, y + Metrics.P(366)),
+            Location = new Point(x, y + Metrics.P(262)),
             Size = new Size(Metrics.P(150), Metrics.P(28)),
             FlatStyle = FlatStyle.Flat,
             BackColor = Theme.Panel2,
@@ -1182,18 +1198,17 @@ internal sealed class OverlayForm : Form
             Font = Theme.SmallFont,
             Cursor = Cursors.Hand
         };
-        testButton.FlatAppearance.BorderSize = 0;
+        testButton.FlatAppearance.BorderSize = 1;
+        testButton.FlatAppearance.BorderColor = Theme.Line;
+        testButton.FlatAppearance.MouseOverBackColor = Theme.Hover;
         testButton.Click += async (_, _) =>
         {
             _setTestBox.Clear();
             _setTestBox.Focus();
             await Task.Delay(400);
-            string method = _inputMethod == "auto" ? "vk" : _inputMethod;
-            int sent = TypeTextByMethod("nuke tank 123", method);
-            _setStatus.Text = sent > 0
-                ? $"ввод работает ({sent} символов, {MethodLabel(method)})"
-                : "ввод заблокирован системой";
-            _setStatus.ForeColor = sent > 0 ? Theme.AccentSoft : Color.FromArgb(255, 122, 122);
+            bool ok = Native.PasteText("nuke tank 123");
+            _setStatus.Text = ok ? "ввод через буфер работает" : "не удалось вставить текст";
+            _setStatus.ForeColor = ok ? Theme.Accent : Color.FromArgb(178, 58, 72);
         };
 
         _setStatus = new Label
@@ -1202,13 +1217,13 @@ internal sealed class OverlayForm : Form
             ForeColor = Theme.Dim,
             Font = Theme.SmallFont,
             AutoSize = true,
-            Location = new Point(x + Metrics.P(162), y + Metrics.P(372))
+            Location = new Point(x + Metrics.P(162), y + Metrics.P(268))
         };
 
         var reset = new Button
         {
             Text = "Сбросить избранное",
-            Location = new Point(x, y + Metrics.P(410)),
+            Location = new Point(x, y + Metrics.P(310)),
             Size = new Size(Metrics.P(180), Metrics.P(28)),
             FlatStyle = FlatStyle.Flat,
             BackColor = Theme.Panel2,
@@ -1216,7 +1231,9 @@ internal sealed class OverlayForm : Form
             Font = Theme.SmallFont,
             Cursor = Cursors.Hand
         };
-        reset.FlatAppearance.BorderSize = 0;
+        reset.FlatAppearance.BorderSize = 1;
+        reset.FlatAppearance.BorderColor = Theme.Line;
+        reset.FlatAppearance.MouseOverBackColor = Theme.Hover;
         reset.Click += (_, _) =>
         {
             _settings.Favorites.Clear();
@@ -1231,43 +1248,61 @@ internal sealed class OverlayForm : Form
             Text = "Сохранить",
             Size = new Size(Metrics.P(130), Metrics.P(30)),
             FlatStyle = FlatStyle.Flat,
-            BackColor = Theme.Selected,
-            ForeColor = Theme.Text,
+            BackColor = Theme.Accent,
+            ForeColor = Theme.White,
             Font = Theme.UiFont,
             Cursor = Cursors.Hand
         };
         save.FlatAppearance.BorderSize = 0;
         save.Click += (_, _) => SaveSettingsFromControls();
 
-        var close = new Button
-        {
-            Text = "×",
-            Size = new Size(Metrics.P(30), Metrics.P(28)),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Theme.Panel,
-            ForeColor = Theme.Muted,
-            Font = Theme.UiFont,
-            Cursor = Cursors.Hand,
-            TabStop = false
-        };
-        close.FlatAppearance.BorderSize = 0;
+        var close = MakePageButton("×", Metrics.P(28), Metrics.P(28));
+        close.Visible = false;
         close.Click += (_, _) => Close();
 
         _settingsPanel.Controls.AddRange(new Control[]
         {
-            title, hint, back, _setClipboard, _setPreOpenChat, _setTopMost, _setHotkeys,
-            methodLabel, methodAuto, methodVk, methodPaste, methodUnicode, methodHint,
+            title, hint, back, _setPreOpenChat, _setTopMost, _setHotkeys,
             delayLabel, _setDelay, testLabel, _setTestBox, testButton, _setStatus, reset, save, close
         });
+
+        _settingsPanel.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Theme.Line);
+            e.Graphics.DrawLine(pen, Metrics.P(18), y + Metrics.P(46), _settingsPanel.Width - Metrics.P(18), y + Metrics.P(46));
+
+            if (_reiFigure == null) return;
+
+            int height = Metrics.P(430);
+            int width = (int)(height * (_reiFigure.Width / (float)_reiFigure.Height));
+            var rect = new Rectangle(
+                _settingsPanel.Width - width - Metrics.P(4),
+                _settingsPanel.Height - height + Metrics.P(60),
+                width,
+                height);
+
+            using var attributes = new System.Drawing.Imaging.ImageAttributes();
+            var matrix = new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.32f };
+            attributes.SetColorMatrix(matrix);
+            e.Graphics.DrawImage(_reiFigure, rect, 0, 0, _reiFigure.Width, _reiFigure.Height,
+                GraphicsUnit.Pixel, attributes);
+
+            // мягкое растворение верхнего края, чтобы фигура не обрывалась линией
+            var fadeRect = new Rectangle(rect.X - Metrics.P(6), rect.Y, rect.Width + Metrics.P(12), Metrics.P(150));
+            using var fade = new System.Drawing.Drawing2D.LinearGradientBrush(
+                fadeRect, Theme.Bg, Color.FromArgb(0, Theme.Bg), System.Drawing.Drawing2D.LinearGradientMode.Vertical);
+            e.Graphics.FillRectangle(fade, fadeRect);
+        };
 
         _settingsPanel.Resize += (_, _) =>
         {
             int width = _settingsPanel.ClientSize.Width;
             back.Location = new Point(width - back.Width - Metrics.P(18), y);
-            close.Location = new Point(width - close.Width - Metrics.P(18), y - Metrics.P(2));
-            _setTestBox.Width = Math.Max(Metrics.P(120), width - x * 2);
-            _setDelay.Location = new Point(width - _setDelay.Width - Metrics.P(18), y + Metrics.P(270));
-            save.Location = new Point(width - save.Width - Metrics.P(18), y + Metrics.P(408));
+            close.Location = new Point(width - close.Width - Metrics.P(18), y + Metrics.P(34));
+            _setTestBox.Width = Math.Max(Metrics.P(120), width - x * 2 - Metrics.P(120));
+            _setDelay.Location = new Point(width - _setDelay.Width - Metrics.P(18), y + Metrics.P(164));
+            save.Location = new Point(width - save.Width - Metrics.P(18), y + Metrics.P(308));
+            _settingsPanel.Invalidate();
         };
 
         Controls.Add(_settingsPanel);
@@ -1287,41 +1322,6 @@ internal sealed class OverlayForm : Form
         };
     }
 
-    private Button MakeMethodButton(string text, string key, Point location, int width)
-    {
-        var b = new Button
-        {
-            Text = text,
-            Location = location,
-            Size = new Size(width, Metrics.P(26)),
-            FlatStyle = FlatStyle.Flat,
-            BackColor = Theme.Panel2,
-            ForeColor = Theme.Dim,
-            Font = Theme.SmallFont,
-            Cursor = Cursors.Hand,
-            TabStop = false,
-            Tag = key
-        };
-        b.FlatAppearance.BorderSize = 0;
-        b.Click += (_, _) =>
-        {
-            _inputMethod = key;
-            UpdateMethodButtons();
-        };
-        _methodButtons.Add(b);
-        return b;
-    }
-
-    private void UpdateMethodButtons()
-    {
-        foreach (Button b in _methodButtons)
-        {
-            bool active = b.Tag?.ToString() == _inputMethod;
-            b.BackColor = active ? Color.FromArgb(45, 58, 108) : Theme.Panel2;
-            b.ForeColor = active ? Theme.AccentSoft : Theme.Dim;
-        }
-    }
-
     private void SetSettingsStatus(string text)
     {
         _setStatus.Text = text;
@@ -1334,13 +1334,10 @@ internal sealed class OverlayForm : Form
 
         if (on)
         {
-            _setClipboard.Checked = _settings.ClipboardMode;
             _setPreOpenChat.Checked = _settings.PreOpenChat;
             _setTopMost.Checked = _settings.TopMost;
             _setHotkeys.Checked = _settings.FavoriteHotkeys;
-            _setDelay.Value = Math.Clamp(_settings.CharDelayMs, 0, 60);
-            _inputMethod = string.IsNullOrEmpty(_settings.InputMethod) ? "auto" : _settings.InputMethod;
-            UpdateMethodButtons();
+            _setDelay.Value = Math.Clamp(_settings.CharDelayMs, 0, 600);
             _setTestBox.Clear();
             _setStatus.Text = string.Empty;
         }
@@ -1352,11 +1349,9 @@ internal sealed class OverlayForm : Form
 
     private void SaveSettingsFromControls()
     {
-        _settings.ClipboardMode = _setClipboard.Checked;
         _settings.PreOpenChat = _setPreOpenChat.Checked;
         _settings.TopMost = _setTopMost.Checked;
         _settings.FavoriteHotkeys = _setHotkeys.Checked;
-        _settings.InputMethod = _inputMethod;
         _settings.CharDelayMs = (int)_setDelay.Value;
         SaveSettings();
         UpdateToggles();
@@ -1369,7 +1364,6 @@ internal sealed class OverlayForm : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
-        Native.SetWindowTheme(_list.Handle, "DarkMode_Explorer", null);
         ForceTopMost();
         RaiseOverlay();
     }
@@ -1380,8 +1374,7 @@ internal sealed class OverlayForm : Form
         Native.RegisterHotKey(Handle, HotkeyToggle, 0, Native.VK_F8);
         Native.RegisterHotKey(Handle, HotkeyCompact, 0, Native.VK_F9);
         RegisterFavoriteHotkeys();
-        Native.RoundCorners(Handle, true);
-        Native.SetWindowTheme(_list.Handle, "DarkMode_Explorer", null);
+        Native.RoundCorners(Handle, false);
         ForceTopMost();
     }
 
