@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Windows.Forms;
 
 namespace SyiOverlay;
 
@@ -66,6 +67,9 @@ internal static class Native
     public const uint KEYEVENTF_KEYUP = 0x0002;
     public const uint KEYEVENTF_UNICODE = 0x0004;
     public const ushort VK_RETURN = 0x0D;
+    public const ushort VK_SHIFT = 0x10;
+    public const ushort VK_CONTROL = 0x11;
+    public const ushort VK_V = 0x56;
     public const int VK_F1 = 0x70;
     public const int VK_F8 = 0x77;
     public const int VK_F9 = 0x78;
@@ -155,9 +159,89 @@ internal static class Native
 
     public static bool PressEnter()
     {
-        bool down = SendKey(VK_RETURN, false);
-        bool up = SendKey(VK_RETURN, true);
-        return down && up;
+        return SendVk(VK_RETURN, false) && SendVk(VK_RETURN, true);
+    }
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetKeyboardLayout(uint idThread);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern short VkKeyScanEx(char ch, IntPtr dwhkl);
+
+    [DllImport("user32.dll")]
+    public static extern uint MapVirtualKey(uint uCode, uint uMapType);
+
+    /// <summary>Печать виртуальными клавишами со скан-кодами (как AutoHotkey) — лучше проходит в играх.</summary>
+    public static int TypeTextVk(string text, int delayMs)
+    {
+        IntPtr layout = GetKeyboardLayout(0);
+        int sent = 0;
+
+        foreach (char c in text)
+        {
+            short keyScan = VkKeyScanEx(c, layout);
+            if (keyScan == -1)
+            {
+                if (SendUnicode(c, false) && SendUnicode(c, true)) sent++;
+                if (delayMs > 0) Thread.Sleep(delayMs);
+                continue;
+            }
+
+            ushort vk = (ushort)(keyScan & 0xFF);
+            bool shift = (keyScan & 0x100) != 0;
+
+            if (shift) SendVk(VK_SHIFT, false);
+            bool ok = SendVk(vk, false) && SendVk(vk, true);
+            if (shift) SendVk(VK_SHIFT, true);
+
+            if (ok) sent++;
+            if (delayMs > 0) Thread.Sleep(delayMs);
+        }
+
+        return sent;
+    }
+
+    public static bool SendVk(ushort vk, bool keyUp)
+    {
+        var input = new INPUT { type = INPUT_KEYBOARD };
+        input.U.ki = new KEYBDINPUT
+        {
+            wVk = vk,
+            wScan = (ushort)MapVirtualKey(vk, 0),
+            dwFlags = keyUp ? KEYEVENTF_KEYUP : 0,
+            time = 0,
+            dwExtraInfo = IntPtr.Zero
+        };
+        return SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>()) == 1;
+    }
+
+    /// <summary>Кладёт текст в буфер и вставляет через Ctrl+V — надёжный путь для чата Roblox.</summary>
+    public static bool PasteText(string text)
+    {
+        string? old = null;
+        try
+        {
+            if (Clipboard.ContainsText()) old = Clipboard.GetText();
+            Clipboard.SetText(text);
+        }
+        catch
+        {
+            return false;
+        }
+
+        Thread.Sleep(80);
+        SendVk(VK_CONTROL, false);
+        SendVk(VK_V, false);
+        SendVk(VK_V, true);
+        SendVk(VK_CONTROL, true);
+        Thread.Sleep(200);
+
+        if (old != null)
+        {
+            try { Clipboard.SetText(old); } catch { }
+        }
+
+        return true;
     }
 
     private static bool SendUnicode(char c, bool keyUp)

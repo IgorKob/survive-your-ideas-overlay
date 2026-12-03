@@ -39,6 +39,8 @@ internal sealed class OverlayForm : Form
     private NumericUpDown _setDelay = null!;
     private TextBox _setTestBox = null!;
     private Label _setStatus = null!;
+    private readonly List<Button> _methodButtons = new();
+    private string _inputMethod = "auto";
 
     private string? _category;
     private bool _favoritesOnly;
@@ -928,21 +930,22 @@ internal sealed class OverlayForm : Form
             }
 
             string text = (_settings.PrefixSlash ? "/" : string.Empty) + entry.Word;
-            int sent = Native.TypeText(text, _settings.CharDelayMs);
+            string method = EffectiveMethod();
+            int sent = TypeTextByMethod(text, method);
 
             if (_settings.SendEnter)
             {
-                await Task.Delay(40);
+                await Task.Delay(method == "paste" ? 180 : 40);
                 Native.PressEnter();
             }
 
             if (sent > 0)
             {
-                SetStatus($"→ {entry.Word} · {_lastTargetName}");
+                SetStatus($"→ {entry.Word} · {_lastTargetName} · {MethodLabel(method)}");
             }
             else
             {
-                SetStatus("ввод заблокирован — проверьте права/задержку", true);
+                SetStatus("ввод заблокирован — попробуйте «Буфер» в настройках", true);
             }
         }
         catch (Exception ex)
@@ -950,6 +953,50 @@ internal sealed class OverlayForm : Form
             SetStatus("ошибка ввода: " + ex.Message, true);
         }
     }
+
+    private string EffectiveMethod()
+    {
+        string method = _settings.InputMethod;
+        if (string.IsNullOrEmpty(method) || method == "auto")
+        {
+            return IsTargetRoblox() ? "paste" : "unicode";
+        }
+
+        return method;
+    }
+
+    private bool IsTargetRoblox()
+    {
+        if (_lastTarget == IntPtr.Zero) return false;
+
+        try
+        {
+            Native.GetWindowThreadProcessId(_lastTarget, out uint pid);
+            using Process process = Process.GetProcessById((int)pid);
+            return process.ProcessName.Contains("Roblox", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private int TypeTextByMethod(string text, string method)
+    {
+        return method switch
+        {
+            "paste" => Native.PasteText(text) ? text.Length : 0,
+            "vk" => Native.TypeTextVk(text, Math.Max(_settings.CharDelayMs, 12)),
+            _ => Native.TypeText(text, _settings.CharDelayMs)
+        };
+    }
+
+    private static string MethodLabel(string method) => method switch
+    {
+        "paste" => "буфер",
+        "vk" => "клавиши",
+        _ => "unicode"
+    };
 
     private void TrackTarget()
     {
@@ -1059,13 +1106,36 @@ internal sealed class OverlayForm : Form
         _setTopMost = MakeSettingCheck("Держать окно поверх всех окон", new Point(x, y + Metrics.P(120)));
         _setHotkeys = MakeSettingCheck("Горячие клавиши F1–F4 для избранного", new Point(x, y + Metrics.P(152)));
 
+        var methodLabel = new Label
+        {
+            Text = "Способ ввода:",
+            ForeColor = Theme.Muted,
+            Font = Theme.UiFont,
+            AutoSize = true,
+            Location = new Point(x, y + Metrics.P(188))
+        };
+
+        var methodAuto = MakeMethodButton("Авто", "auto", new Point(x, y + Metrics.P(210)), Metrics.P(96));
+        var methodVk = MakeMethodButton("Клавиши", "vk", new Point(x + Metrics.P(104), y + Metrics.P(210)), Metrics.P(96));
+        var methodPaste = MakeMethodButton("Буфер", "paste", new Point(x + Metrics.P(208), y + Metrics.P(210)), Metrics.P(96));
+        var methodUnicode = MakeMethodButton("Unicode", "unicode", new Point(x + Metrics.P(312), y + Metrics.P(210)), Metrics.P(96));
+
+        var methodHint = new Label
+        {
+            Text = "Авто: Roblox — вставка через буфер, остальные — Unicode.",
+            ForeColor = Theme.Dim,
+            Font = Theme.SmallFont,
+            AutoSize = true,
+            Location = new Point(x, y + Metrics.P(240))
+        };
+
         var delayLabel = new Label
         {
             Text = "Задержка между символами, мс:",
             ForeColor = Theme.Muted,
             Font = Theme.UiFont,
             AutoSize = true,
-            Location = new Point(x, y + Metrics.P(194))
+            Location = new Point(x, y + Metrics.P(274))
         };
 
         _setDelay = new NumericUpDown
@@ -1078,7 +1148,7 @@ internal sealed class OverlayForm : Form
             ForeColor = Theme.Text,
             BorderStyle = BorderStyle.FixedSingle,
             Font = Theme.UiFont,
-            Location = new Point(x + Metrics.P(250), y + Metrics.P(190))
+            Location = new Point(x + Metrics.P(250), y + Metrics.P(270))
         };
 
         var testLabel = new Label
@@ -1087,7 +1157,7 @@ internal sealed class OverlayForm : Form
             ForeColor = Theme.Muted,
             Font = Theme.SmallFont,
             AutoSize = true,
-            Location = new Point(x, y + Metrics.P(228))
+            Location = new Point(x, y + Metrics.P(308))
         };
 
         _setTestBox = new TextBox
@@ -1096,7 +1166,7 @@ internal sealed class OverlayForm : Form
             ForeColor = Theme.Text,
             BorderStyle = BorderStyle.FixedSingle,
             Font = new Font("Consolas", 10f),
-            Location = new Point(x, y + Metrics.P(250)),
+            Location = new Point(x, y + Metrics.P(330)),
             Width = Metrics.P(420),
             Height = Metrics.P(26)
         };
@@ -1104,7 +1174,7 @@ internal sealed class OverlayForm : Form
         var testButton = new Button
         {
             Text = "Напечатать тест",
-            Location = new Point(x, y + Metrics.P(286)),
+            Location = new Point(x, y + Metrics.P(366)),
             Size = new Size(Metrics.P(150), Metrics.P(28)),
             FlatStyle = FlatStyle.Flat,
             BackColor = Theme.Panel2,
@@ -1118,9 +1188,10 @@ internal sealed class OverlayForm : Form
             _setTestBox.Clear();
             _setTestBox.Focus();
             await Task.Delay(400);
-            int sent = Native.TypeText("nuke tank 123", 20);
+            string method = _inputMethod == "auto" ? "vk" : _inputMethod;
+            int sent = TypeTextByMethod("nuke tank 123", method);
             _setStatus.Text = sent > 0
-                ? $"ввод работает ({sent} символов)"
+                ? $"ввод работает ({sent} символов, {MethodLabel(method)})"
                 : "ввод заблокирован системой";
             _setStatus.ForeColor = sent > 0 ? Theme.AccentSoft : Color.FromArgb(255, 122, 122);
         };
@@ -1131,13 +1202,13 @@ internal sealed class OverlayForm : Form
             ForeColor = Theme.Dim,
             Font = Theme.SmallFont,
             AutoSize = true,
-            Location = new Point(x + Metrics.P(162), y + Metrics.P(292))
+            Location = new Point(x + Metrics.P(162), y + Metrics.P(372))
         };
 
         var reset = new Button
         {
             Text = "Сбросить избранное",
-            Location = new Point(x, y + Metrics.P(330)),
+            Location = new Point(x, y + Metrics.P(410)),
             Size = new Size(Metrics.P(180), Metrics.P(28)),
             FlatStyle = FlatStyle.Flat,
             BackColor = Theme.Panel2,
@@ -1185,6 +1256,7 @@ internal sealed class OverlayForm : Form
         _settingsPanel.Controls.AddRange(new Control[]
         {
             title, hint, back, _setClipboard, _setPreOpenChat, _setTopMost, _setHotkeys,
+            methodLabel, methodAuto, methodVk, methodPaste, methodUnicode, methodHint,
             delayLabel, _setDelay, testLabel, _setTestBox, testButton, _setStatus, reset, save, close
         });
 
@@ -1194,8 +1266,8 @@ internal sealed class OverlayForm : Form
             back.Location = new Point(width - back.Width - Metrics.P(18), y);
             close.Location = new Point(width - close.Width - Metrics.P(18), y - Metrics.P(2));
             _setTestBox.Width = Math.Max(Metrics.P(120), width - x * 2);
-            _setDelay.Location = new Point(width - _setDelay.Width - Metrics.P(18), y + Metrics.P(190));
-            save.Location = new Point(width - save.Width - Metrics.P(18), y + Metrics.P(328));
+            _setDelay.Location = new Point(width - _setDelay.Width - Metrics.P(18), y + Metrics.P(270));
+            save.Location = new Point(width - save.Width - Metrics.P(18), y + Metrics.P(408));
         };
 
         Controls.Add(_settingsPanel);
@@ -1215,6 +1287,41 @@ internal sealed class OverlayForm : Form
         };
     }
 
+    private Button MakeMethodButton(string text, string key, Point location, int width)
+    {
+        var b = new Button
+        {
+            Text = text,
+            Location = location,
+            Size = new Size(width, Metrics.P(26)),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Theme.Panel2,
+            ForeColor = Theme.Dim,
+            Font = Theme.SmallFont,
+            Cursor = Cursors.Hand,
+            TabStop = false,
+            Tag = key
+        };
+        b.FlatAppearance.BorderSize = 0;
+        b.Click += (_, _) =>
+        {
+            _inputMethod = key;
+            UpdateMethodButtons();
+        };
+        _methodButtons.Add(b);
+        return b;
+    }
+
+    private void UpdateMethodButtons()
+    {
+        foreach (Button b in _methodButtons)
+        {
+            bool active = b.Tag?.ToString() == _inputMethod;
+            b.BackColor = active ? Color.FromArgb(45, 58, 108) : Theme.Panel2;
+            b.ForeColor = active ? Theme.AccentSoft : Theme.Dim;
+        }
+    }
+
     private void SetSettingsStatus(string text)
     {
         _setStatus.Text = text;
@@ -1232,6 +1339,8 @@ internal sealed class OverlayForm : Form
             _setTopMost.Checked = _settings.TopMost;
             _setHotkeys.Checked = _settings.FavoriteHotkeys;
             _setDelay.Value = Math.Clamp(_settings.CharDelayMs, 0, 60);
+            _inputMethod = string.IsNullOrEmpty(_settings.InputMethod) ? "auto" : _settings.InputMethod;
+            UpdateMethodButtons();
             _setTestBox.Clear();
             _setStatus.Text = string.Empty;
         }
@@ -1247,6 +1356,7 @@ internal sealed class OverlayForm : Form
         _settings.PreOpenChat = _setPreOpenChat.Checked;
         _settings.TopMost = _setTopMost.Checked;
         _settings.FavoriteHotkeys = _setHotkeys.Checked;
+        _settings.InputMethod = _inputMethod;
         _settings.CharDelayMs = (int)_setDelay.Value;
         SaveSettings();
         UpdateToggles();

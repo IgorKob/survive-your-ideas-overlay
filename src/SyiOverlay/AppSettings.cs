@@ -13,6 +13,7 @@ internal sealed class AppSettings
     public bool PreOpenChat { get; set; }
     public bool TopMost { get; set; } = true;
     public bool FavoriteHotkeys { get; set; } = true;
+    public string InputMethod { get; set; } = "auto";
     public int CharDelayMs { get; set; } = 8;
     public int WindowX { get; set; } = -1;
     public int WindowY { get; set; } = -1;
