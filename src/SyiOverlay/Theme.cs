@@ -11,9 +11,9 @@ internal static class Theme
     // бумага артбука
     public static readonly Color Bg = Color.FromArgb(246, 243, 238);
     public static readonly Color Paper = Color.FromArgb(246, 243, 238);
-    public static readonly Color Ink = Color.FromArgb(23, 21, 26);
-    public static readonly Color Muted = Color.FromArgb(109, 104, 117);
-    public static readonly Color Faint = Color.FromArgb(160, 154, 164);
+    public static readonly Color Ink = Color.FromArgb(26, 22, 19);
+    public static readonly Color Muted = Color.FromArgb(107, 101, 91);
+    public static readonly Color Faint = Color.FromArgb(163, 157, 148);
     public static readonly Color Line = Color.FromArgb(214, 208, 200);
     public static readonly Color LineSoft = Color.FromArgb(231, 226, 219);
     public static readonly Color Red = Color.FromArgb(163, 30, 43);
@@ -43,7 +43,7 @@ internal static class Theme
         return new Font("Segoe UI", size, style);
     }
 
-    public static readonly Font Display = MakeFont("Bahnschrift Condensed", 25f, FontStyle.Bold);
+    public static readonly Font Display = MakeFont("Bahnschrift Condensed", 27f, FontStyle.Bold);
     public static readonly Font DisplaySmall = MakeFont("Bahnschrift Condensed", 15f, FontStyle.Bold);
     public static readonly Font WordFont = MakeFont("Segoe UI Semibold", 10.25f, FontStyle.Regular);
     public static readonly Font DescFont = MakeFont("Segoe UI", 8.25f, FontStyle.Regular);

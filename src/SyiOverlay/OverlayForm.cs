@@ -35,7 +35,7 @@ internal sealed class OverlayForm : Form
     private CheckRow _setPreOpenChat = null!;
     private CheckRow _setTopMost = null!;
     private CheckRow _setHotkeys = null!;
-    private NumericUpDown _setDelay = null!;
+    private Stepper _setDelay = null!;
     private TextBox _setTestBox = null!;
     private Label _setStatus = null!;
     private Label _settingsBack = null!;
@@ -50,6 +50,8 @@ internal sealed class OverlayForm : Form
     private IntPtr _lastTarget;
     private string _lastTargetName = string.Empty;
     private int _hoverIndex = -1;
+    private int _headerHover = -1;
+    private int _footerHover = -1;
     private int _itemCount = 0;
 
     private readonly System.Windows.Forms.Timer _targetTimer = new();
@@ -80,8 +82,8 @@ internal sealed class OverlayForm : Form
         Text = "SYI Overlay — словарь Survive Your Ideas";
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
-        Size = new Size(Metrics.P(520), Metrics.P(800));
-        MinimumSize = new Size(Metrics.P(460), Metrics.P(640));
+        Size = new Size(Metrics.P(560), Metrics.P(800));
+        MinimumSize = new Size(Metrics.P(500), Metrics.P(640));
         BackColor = Theme.Paper;
         ForeColor = Theme.Ink;
         KeyPreview = true;
@@ -104,7 +106,7 @@ internal sealed class OverlayForm : Form
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
-        _root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Metrics.P(152)));
+        _root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Metrics.P(168)));
         _root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(236)));
         _root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -119,6 +121,13 @@ internal sealed class OverlayForm : Form
         };
         _header.Paint += Header_Paint;
         _header.MouseDown += Header_MouseDown;
+        _header.MouseMove += Header_MouseMove;
+        _header.MouseLeave += (_, _) =>
+        {
+            if (_headerHover == -1) return;
+            _headerHover = -1;
+            _header.Invalidate();
+        };
         _root.Controls.Add(_header, 0, 0);
         _root.SetColumnSpan(_header, 2);
 
@@ -211,7 +220,14 @@ internal sealed class OverlayForm : Form
         };
         _footer.Paint += Footer_Paint;
         _footer.MouseUp += Footer_MouseUp;
-        _footer.MouseMove += (_, _) => _footer.Cursor = Cursors.Hand;
+        _footer.MouseMove += Footer_MouseMove;
+        _footer.MouseLeave += (_, _) =>
+        {
+            if (_footerHover == -1) return;
+            _footerHover = -1;
+            _footer.Invalidate();
+        };
+        _footer.Cursor = Cursors.Hand;
         _root.Controls.Add(_footer, 0, 2);
         _root.SetColumnSpan(_footer, 2);
 
@@ -255,9 +271,9 @@ internal sealed class OverlayForm : Form
     private Rectangle MinButtonRect => new(Width - Metrics.P(54), Metrics.P(8), Metrics.P(20), Metrics.P(20));
     private Rectangle CloseButtonRect => new(Width - Metrics.P(30), Metrics.P(8), Metrics.P(20), Metrics.P(20));
 
-    private Rectangle EnterRect => new(Metrics.P(20), Metrics.P(10), Metrics.P(56), Metrics.P(24));
-    private Rectangle SlashRect => new(Metrics.P(86), Metrics.P(10), Metrics.P(22), Metrics.P(24));
-    private Rectangle GearRect => new(Metrics.P(118), Metrics.P(10), Metrics.P(24), Metrics.P(24));
+    private Rectangle EnterRect => new(Metrics.P(18), Metrics.P(8), Metrics.P(66), Metrics.P(28));
+    private Rectangle SlashRect => new(Metrics.P(90), Metrics.P(8), Metrics.P(32), Metrics.P(28));
+    private Rectangle GearRect => new(Metrics.P(124), Metrics.P(8), Metrics.P(28), Metrics.P(28));
 
     // ================= шапка =================
 
@@ -266,38 +282,86 @@ internal sealed class OverlayForm : Form
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
+        DrawHazardStrip(g);
+
         DrawPortrait(g);
+
+        Ornaments.DrawRotatedSpaced(g, "AYANAMI — 00", Theme.SmallFont, Theme.Faint,
+            Metrics.P(13), Metrics.P(228), -90f, 1.5f);
 
         Theme.DrawSpaced(g, "EVANGELION", Theme.SmallBold, Theme.Red, Metrics.P(28), Metrics.P(24), 2.2f);
         int brandWidth = Theme.MeasureSpaced(g, "EVANGELION", Theme.SmallBold, 2.2f);
-        Theme.DrawSpaced(g, "· WORD INDEX", Theme.SmallFont, Theme.Faint,
-            Metrics.P(28) + brandWidth + Metrics.P(8), Metrics.P(25), 1.6f);
+        Theme.DrawSpaced(g, " // 00", Theme.SmallFont, Theme.Faint,
+            Metrics.P(28) + brandWidth + Metrics.P(6), Metrics.P(25), 1.6f);
 
         TextRenderer.DrawText(g, "SURVIVE", Theme.Display, new Point(Metrics.P(25), Metrics.P(38)),
             Theme.Ink, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-        TextRenderer.DrawText(g, "YOUR IDEAS", Theme.Display, new Point(Metrics.P(25), Metrics.P(70)),
+        TextRenderer.DrawText(g, "YOUR IDEAS", Theme.Display, new Point(Metrics.P(25), Metrics.P(74)),
             Theme.Ink, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
         using (var rule = new SolidBrush(Theme.Red))
         {
-            g.FillRectangle(rule, Metrics.P(28), Metrics.P(116), Metrics.P(64), Metrics.P(2));
+            g.FillRectangle(rule, Metrics.P(28), Metrics.P(120), Metrics.P(64), Metrics.P(2));
         }
 
-        Theme.DrawSpaced(g, $"СЛОВАРЬ · {_all.Count} СЛОВ", Theme.SmallFont, Theme.Muted, Metrics.P(28), Metrics.P(130), 1.4f);
-        Theme.DrawSpaced(g, "F8 — СКРЫТЬ · F9 — ПОИСК", Theme.SmallFont, Theme.Faint, Metrics.P(28), Metrics.P(150), 1.1f);
-        Theme.DrawSpaced(g, "F1–F4 — ИЗБРАННОЕ", Theme.SmallFont, Theme.Faint, Metrics.P(28), Metrics.P(166), 1.1f);
+        Theme.DrawSpaced(g, $"СЛОВАРЬ · {_all.Count} СЛОВ", Theme.SmallFont, Theme.Muted,
+            Metrics.P(28), Metrics.P(134), 1.4f);
 
-        DrawButtonGlyph(g, CompactButtonRect, "▭");
-        DrawButtonGlyph(g, MinButtonRect, "—");
-        DrawButtonGlyph(g, CloseButtonRect, "✕");
+        Ornaments.DrawIcon(g, IconKind.Eye, new Rectangle(Metrics.P(28), Metrics.P(154), Metrics.P(10), Metrics.P(10)), Theme.Muted);
+        Theme.DrawSpaced(g, "F8 — СКРЫТЬ · F9 — ПОИСК", Theme.SmallFont, Theme.Faint,
+            Metrics.P(44), Metrics.P(153), 1.1f);
 
-        using var linePen = new Pen(Theme.Line);
-        g.DrawLine(linePen, 0, Height - 1, Width, Height - 1);
+        Ornaments.DrawIcon(g, IconKind.Star, new Rectangle(Metrics.P(28), Metrics.P(170), Metrics.P(10), Metrics.P(10)), Theme.Muted);
+        Theme.DrawSpaced(g, "F1–F4 — ИЗБРАННОЕ", Theme.SmallFont, Theme.Faint,
+            Metrics.P(44), Metrics.P(169), 1.1f);
+
+        var stamp = new Rectangle(Metrics.P(28), Metrics.P(198), Metrics.P(24), Metrics.P(16));
+        using (var pen = new Pen(Theme.Red))
+        {
+            g.DrawRectangle(pen, stamp);
+        }
+
+        TextRenderer.DrawText(g, "00", Theme.Mono, stamp, Theme.Red,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        Theme.DrawSpaced(g, "REF. 00—549 · ISSUE A", Theme.SmallFont, Theme.Faint,
+            Metrics.P(60), Metrics.P(201), 1.2f);
+
+        DrawButtonGlyph(g, CompactButtonRect, "▭", _headerHover == 2);
+        DrawButtonGlyph(g, MinButtonRect, "—", _headerHover == 1);
+        DrawButtonGlyph(g, CloseButtonRect, "✕", _headerHover == 0);
+
+        Ornaments.DrawCropMarks(g,
+            new Rectangle(Metrics.P(8), Metrics.P(8), _header.Width - Metrics.P(16), _header.Height - Metrics.P(18)),
+            Theme.Line, Metrics.P(10));
+
+        Ornaments.DrawDoubleRule(g, 0, Width, Height - 4, Theme.Line);
     }
 
-    private void DrawButtonGlyph(Graphics g, Rectangle rect, string glyph)
+    private static void DrawHazardStrip(Graphics g)
     {
-        using var pen = new Pen(Theme.Faint);
+        var rect = new Rectangle(0, 0, Metrics.P(150), Metrics.P(4));
+        using var brush = new SolidBrush(Color.FromArgb(120, Theme.Red));
+        for (int x = -Metrics.P(4); x < rect.Width; x += Metrics.P(10))
+        {
+            g.FillPolygon(brush, new[]
+            {
+                new Point(x, rect.Bottom),
+                new Point(x + Metrics.P(5), rect.Bottom),
+                new Point(x + Metrics.P(9), rect.Top),
+                new Point(x + Metrics.P(4), rect.Top)
+            });
+        }
+    }
+
+    private void DrawButtonGlyph(Graphics g, Rectangle rect, string glyph, bool hover)
+    {
+        if (hover)
+        {
+            using var brush = new SolidBrush(Theme.Hover);
+            g.FillRectangle(brush, rect);
+        }
+
+        using var pen = new Pen(hover ? Theme.Red : Theme.Faint);
         g.DrawRectangle(pen, rect);
         TextRenderer.DrawText(g, glyph, Theme.SmallFont, rect, Theme.Ink,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
@@ -307,33 +371,37 @@ internal sealed class OverlayForm : Form
     {
         if (_reiFace == null) return;
 
-        int height = Metrics.P(214);
+        int height = Metrics.P(168);
         int width = (int)(height * (_reiFace.Width / (float)_reiFace.Height));
-        var rect = new Rectangle(_header.Width - width - Metrics.P(12), Metrics.P(26), width, height);
+        var rect = new Rectangle(_header.Width - width - Metrics.P(14), Metrics.P(44), width, height);
         g.DrawImage(_reiFace, rect);
 
-        Color paper = Theme.Paper;
-
-        using (var left = new LinearGradientBrush(
-                   new Rectangle(rect.X - 1, rect.Y, Metrics.P(44), rect.Height),
-                   Color.FromArgb(240, paper), Color.FromArgb(0, paper), LinearGradientMode.Horizontal))
+        int lineX = rect.Left - Metrics.P(12);
+        using var pen = new Pen(Theme.Line);
+        g.DrawLine(pen, lineX, rect.Top + Metrics.P(6), lineX, rect.Bottom - Metrics.P(6));
+        for (int y = rect.Top + Metrics.P(6); y < rect.Bottom - Metrics.P(6); y += Metrics.P(16))
         {
-            g.FillRectangle(left, rect.X - 1, rect.Y, Metrics.P(44), rect.Height);
+            g.DrawLine(pen, lineX - Metrics.P(4), y, lineX, y);
         }
 
-        using (var bottom = new LinearGradientBrush(
-                   new Rectangle(rect.X, rect.Bottom - Metrics.P(34), rect.Width, Metrics.P(34)),
-                   Color.FromArgb(0, paper), Color.FromArgb(255, paper), LinearGradientMode.Vertical))
-        {
-            g.FillRectangle(bottom, rect.X, rect.Bottom - Metrics.P(34), rect.Width, Metrics.P(34));
-        }
+        using var red = new Pen(Theme.Red);
+        g.DrawLine(red, rect.Left, rect.Bottom, rect.Left + Metrics.P(10), rect.Bottom);
+        g.DrawLine(red, rect.Left, rect.Bottom, rect.Left, rect.Bottom - Metrics.P(10));
 
-        using (var top = new LinearGradientBrush(
-                   new Rectangle(rect.X, rect.Y, rect.Width, Metrics.P(14)),
-                   Color.FromArgb(235, paper), Color.FromArgb(0, paper), LinearGradientMode.Vertical))
-        {
-            g.FillRectangle(top, rect.X, rect.Y, rect.Width, Metrics.P(14));
-        }
+        Theme.DrawSpaced(g, "FIG.01 — REI AYANAMI", Theme.SmallFont, Theme.Faint,
+            rect.Left + Metrics.P(2), rect.Bottom + Metrics.P(4), 1.1f);
+    }
+
+    private void Header_MouseMove(object? sender, MouseEventArgs e)
+    {
+        int hover = -1;
+        if (CloseButtonRect.Contains(e.Location)) hover = 0;
+        else if (MinButtonRect.Contains(e.Location)) hover = 1;
+        else if (CompactButtonRect.Contains(e.Location)) hover = 2;
+
+        if (hover == _headerHover) return;
+        _headerHover = hover;
+        _header.Invalidate();
     }
 
     private void Header_MouseDown(object? sender, MouseEventArgs e)
@@ -367,14 +435,38 @@ internal sealed class OverlayForm : Form
     private void Search_Paint(object? sender, PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        Theme.DrawSpaced(g, "ПОИСК", Theme.SmallBold, Theme.Red, Metrics.P(20), Metrics.P(21), 2f);
-        using var pen = new Pen(Theme.Line);
-        g.DrawLine(pen, Metrics.P(20), _searchPanel.Height - Metrics.P(9), _searchPanel.Width - Metrics.P(20), _searchPanel.Height - Metrics.P(9));
+        Ornaments.DrawIcon(g, IconKind.Search,
+            new Rectangle(Metrics.P(18), Metrics.P(18), Metrics.P(13), Metrics.P(13)), Theme.Red, 1.2f);
+        Theme.DrawSpaced(g, "ПОИСК", Theme.SmallBold, Theme.Red, Metrics.P(40), Metrics.P(21), 2f);
+
+        int y = _searchPanel.Height - Metrics.P(9);
+        int left = Metrics.P(20);
+        int right = _searchPanel.Width - Metrics.P(20);
+
+        using (var pen = new Pen(Theme.Line))
+        {
+            g.DrawLine(pen, left, y, right, y);
+        }
+
+        using (var tick = new Pen(Theme.Line))
+        {
+            int index = 0;
+            for (int x = left + Metrics.P(84); x < right; x += Metrics.P(24), index++)
+            {
+                int length = index % 5 == 0 ? Metrics.P(6) : Metrics.P(3);
+                g.DrawLine(tick, x, y - length, x, y);
+            }
+        }
+
+        using (var red = new SolidBrush(Theme.Red))
+        {
+            g.FillRectangle(red, left, y - Metrics.P(1), Metrics.P(8), Metrics.P(2));
+        }
     }
 
     private void LayoutSearch()
     {
-        _search.Left = Metrics.P(88);
+        _search.Left = Metrics.P(104);
         _search.Top = Metrics.P(14);
         _search.Width = Math.Max(Metrics.P(60), _searchPanel.Width - _search.Left - Metrics.P(22));
         _search.Height = Metrics.P(26);
@@ -397,11 +489,22 @@ internal sealed class OverlayForm : Form
             g.DrawLine(pen, 0, 0, _footer.Width, 0);
         }
 
-        DrawToggle(g, EnterRect, "ENTER", _settings.SendEnter);
-        DrawToggle(g, SlashRect, "/", _settings.PrefixSlash);
+        DrawKeycap(g, new Rectangle(Metrics.P(20), Metrics.P(10), Metrics.P(60), Metrics.P(24)),
+            "ENTER", _settings.SendEnter, _footerHover == 0);
 
-        TextRenderer.DrawText(g, "⚙", Theme.UiFont, GearRect, Theme.Muted,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        DrawKeycap(g, new Rectangle(Metrics.P(92), Metrics.P(10), Metrics.P(26), Metrics.P(24)),
+            "/", _settings.PrefixSlash, _footerHover == 1);
+
+        var gearRect = new Rectangle(Metrics.P(126), Metrics.P(11), Metrics.P(22), Metrics.P(22));
+        if (_footerHover == 2)
+        {
+            using var hover = new SolidBrush(Theme.Hover);
+            g.FillRectangle(hover, gearRect);
+        }
+
+        Ornaments.DrawIcon(g, IconKind.Gear,
+            new Rectangle(gearRect.X + Metrics.P(4), gearRect.Y + Metrics.P(4), Metrics.P(14), Metrics.P(14)),
+            _footerHover == 2 ? Theme.Red : Theme.Muted, 1.1f);
 
         string count = _itemCount == _all.Count ? _all.Count.ToString() : $"{_itemCount}/{_all.Count}";
         int countWidth = TextRenderer.MeasureText(g, count, Theme.Mono).Width;
@@ -412,19 +515,39 @@ internal sealed class OverlayForm : Form
         if (string.IsNullOrEmpty(_statusText)) return;
 
         int statusWidth = Theme.MeasureSpaced(g, _statusText, Theme.SmallFont, 1f);
-        int statusX = Math.Max(Metrics.P(150), _footer.Width - Metrics.P(70) - statusWidth);
+        int statusX = Math.Max(Metrics.P(170), _footer.Width - Metrics.P(70) - statusWidth);
         Theme.DrawSpaced(g, _statusText, Theme.SmallFont, _statusError ? Theme.Red : Theme.Faint,
             statusX, Metrics.P(15), 1f);
     }
 
-    private void DrawToggle(Graphics g, Rectangle rect, string text, bool active)
+    private void DrawKeycap(Graphics g, Rectangle rect, string text, bool active, bool hover)
     {
-        Theme.DrawSpaced(g, text, Theme.SmallBold, active ? Theme.Red : Theme.Faint,
-            rect.X, rect.Y + Metrics.P(5), 1.5f);
-        if (!active) return;
-        using var pen = new Pen(Theme.Red, 1.2f);
-        int width = Theme.MeasureSpaced(g, text, Theme.SmallBold, 1.5f);
-        g.DrawLine(pen, rect.X, rect.Y + Metrics.P(21), rect.X + width, rect.Y + Metrics.P(21));
+        if (hover)
+        {
+            using var hoverBrush = new SolidBrush(Theme.Hover);
+            g.FillRectangle(hoverBrush, rect);
+        }
+
+        using (var pen = new Pen(active ? Theme.Red : (hover ? Theme.Muted : Theme.Line)))
+        {
+            g.DrawRectangle(pen, rect);
+        }
+
+        TextRenderer.DrawText(g, text, Theme.SmallBold, rect,
+            active ? Theme.Red : (hover ? Theme.Ink : Theme.Muted),
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+    }
+
+    private void Footer_MouseMove(object? sender, MouseEventArgs e)
+    {
+        int hover = -1;
+        if (EnterRect.Contains(e.Location)) hover = 0;
+        else if (SlashRect.Contains(e.Location)) hover = 1;
+        else if (GearRect.Contains(e.Location)) hover = 2;
+
+        if (hover == _footerHover) return;
+        _footerHover = hover;
+        _footer.Invalidate();
     }
 
     private void Footer_MouseUp(object? sender, MouseEventArgs e)
@@ -455,8 +578,8 @@ internal sealed class OverlayForm : Form
     {
         var items = new List<CategoryList.Item>
         {
-            new() { Label = "ВСЕ", Count = _all.Count },
-            new() { Label = "★", Favorites = true, Count = _settings.Favorites.Count }
+            new() { Label = "ВСЕ", Count = _all.Count, Icon = IconKind.Grid },
+            new() { Label = "★", Favorites = true, Count = _settings.Favorites.Count, Icon = IconKind.Star }
         };
 
         foreach (string category in _all.Select(w => w.Category).Distinct())
@@ -465,6 +588,7 @@ internal sealed class OverlayForm : Form
             {
                 Label = category.ToUpperInvariant(),
                 Key = category,
+                Icon = IconFor(category),
                 Count = _all.Count(w => w.Category == category)
             });
         }
@@ -477,6 +601,22 @@ internal sealed class OverlayForm : Form
 
         _sidebar.SetItems(items, selected);
     }
+
+    private static IconKind IconFor(string category) => category switch
+    {
+        "ОРУЖИЕ" => IconKind.Crosshair,
+        "МОНСТРЫ" => IconKind.Skull,
+        "ЖИВОТНЫЕ" => IconKind.Paw,
+        "ПРИРОДА" => IconKind.Leaf,
+        "ПОГОДА" => IconKind.Cloud,
+        "КАТАСТРОФЫ" => IconKind.Warning,
+        "МЕСТА" => IconKind.Building,
+        "ЕДА" => IconKind.Fork,
+        "ПРЕДМЕТЫ" => IconKind.Box,
+        "МЕМЫ" => IconKind.Smile,
+        "МЕТА-СЛОВА" => IconKind.Slash,
+        _ => IconKind.Diamond
+    };
 
     private void OnCategoryChanged()
     {
@@ -568,10 +708,7 @@ internal sealed class OverlayForm : Form
         int wordHeight = (int)Math.Ceiling(Theme.WordFont.GetHeight());
         int descHeight = (int)Math.Ceiling(Theme.DescFont.GetHeight());
 
-        using (var pen = new Pen(Theme.LineSoft))
-        {
-            g.DrawLine(pen, left, bounds.Bottom - 1, bounds.Right - Metrics.P(16), bounds.Bottom - 1);
-        }
+        Ornaments.DrawDottedRule(g, left, bounds.Right - Metrics.P(16), bounds.Bottom - 1, Theme.LineSoft, 2, 3);
 
         if (withNumber)
         {
@@ -823,9 +960,9 @@ internal sealed class OverlayForm : Form
 
     private void LayoutCompact()
     {
-        _compactSearch.Left = Metrics.P(18);
+        _compactSearch.Left = Metrics.P(44);
         _compactSearch.Top = Metrics.P(16);
-        _compactSearch.Width = Math.Max(Metrics.P(80), _compactPanel.Width - Metrics.P(36));
+        _compactSearch.Width = Math.Max(Metrics.P(80), _compactPanel.Width - Metrics.P(62));
         _compactSearch.Height = Metrics.P(28);
 
         _compactList.Left = 0;
@@ -837,6 +974,9 @@ internal sealed class OverlayForm : Form
     private void Compact_Paint(object? sender, PaintEventArgs e)
     {
         Graphics g = e.Graphics;
+        Ornaments.DrawIcon(g, IconKind.Search,
+            new Rectangle(Metrics.P(18), Metrics.P(20), Metrics.P(14), Metrics.P(14)), Theme.Red, 1.2f);
+
         using (var pen = new Pen(Theme.Line))
         {
             g.DrawLine(pen, Metrics.P(18), Metrics.P(52), _compactPanel.Width - Metrics.P(18), Metrics.P(52));
@@ -962,7 +1102,7 @@ internal sealed class OverlayForm : Form
         {
             _compactPanel.Visible = false;
             _root.Visible = true;
-            MinimumSize = new Size(Metrics.P(460), Metrics.P(640));
+            MinimumSize = new Size(Metrics.P(500), Metrics.P(640));
             Bounds = _normalBounds;
             _compactSearch.Clear();
             ForceTopMost();
@@ -998,16 +1138,12 @@ internal sealed class OverlayForm : Form
         _setTopMost = new CheckRow { Text = "Держать окно поверх всех окон" };
         _setHotkeys = new CheckRow { Text = "Горячие клавиши F1–F4 для избранного" };
 
-        _setDelay = new NumericUpDown
+        _setDelay = new Stepper
         {
             Minimum = 0,
             Maximum = 600,
-            Width = Metrics.P(70),
-            Height = Metrics.P(26),
-            BackColor = Theme.Paper,
-            ForeColor = Theme.Ink,
-            BorderStyle = BorderStyle.FixedSingle,
-            Font = Theme.UiFont
+            Size = new Size(Metrics.P(70), Metrics.P(26)),
+            Value = Math.Clamp(_settings.CharDelayMs, 0, 600)
         };
 
         _setTestBox = new TextBox
@@ -1027,9 +1163,9 @@ internal sealed class OverlayForm : Form
             AutoSize = true
         };
 
-        _setPreOpenChat.Location = new Point(Metrics.P(28), Metrics.P(118));
-        _setTopMost.Location = new Point(Metrics.P(28), Metrics.P(152));
-        _setHotkeys.Location = new Point(Metrics.P(28), Metrics.P(186));
+        _setPreOpenChat.Location = new Point(Metrics.P(28), Metrics.P(142));
+        _setTopMost.Location = new Point(Metrics.P(28), Metrics.P(176));
+        _setHotkeys.Location = new Point(Metrics.P(28), Metrics.P(210));
         _setTestBox.Location = new Point(Metrics.P(28), Metrics.P(322));
         _setStatus.Location = new Point(Metrics.P(28), Metrics.P(406));
 
@@ -1086,7 +1222,7 @@ internal sealed class OverlayForm : Form
             _setTopMost.Width = contentWidth;
             _setHotkeys.Width = contentWidth;
             _setDelay.Location = new Point(width - _setDelay.Width - Metrics.P(28), Metrics.P(258));
-            _setTestBox.Width = Math.Max(Metrics.P(160), width - Metrics.P(160));
+            _setTestBox.Width = Math.Max(Metrics.P(160), width - Metrics.P(56));
             testButton.Location = new Point(Metrics.P(28), Metrics.P(360));
             save.Location = new Point(width - save.Width - Metrics.P(28), _settingsPanel.Height - Metrics.P(70));
             reset.Location = new Point(Metrics.P(28), _settingsPanel.Height - Metrics.P(70));
@@ -1119,25 +1255,37 @@ internal sealed class OverlayForm : Form
         Graphics g = e.Graphics;
         int width = _settingsPanel.Width;
 
-        TextRenderer.DrawText(g, "НАСТРОЙКИ", Theme.Display, new Point(Metrics.P(25), Metrics.P(22)),
+        Ornaments.DrawCropMarks(g,
+            new Rectangle(Metrics.P(10), Metrics.P(10), width - Metrics.P(20), _settingsPanel.Height - Metrics.P(20)),
+            Theme.Line, Metrics.P(10));
+
+        Theme.DrawSpaced(g, "EVA-00 // SETTINGS", Theme.SmallBold, Theme.Red, Metrics.P(34), Metrics.P(16), 2f);
+
+        TextRenderer.DrawText(g, "НАСТРОЙКИ", Theme.Display, new Point(Metrics.P(32), Metrics.P(28)),
             Theme.Ink, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
         Theme.DrawSpaced(g, "ИНТЕРФЕЙС · ВВОД · ГОРЯЧИЕ КЛАВИШИ", Theme.SmallFont, Theme.Faint,
-            Metrics.P(28), Metrics.P(74), 1.3f);
+            Metrics.P(34), Metrics.P(78), 1.3f);
 
         using (var pen = new Pen(Theme.Line))
         {
-            g.DrawLine(pen, Metrics.P(28), Metrics.P(96), width - Metrics.P(28), Metrics.P(96));
+            g.DrawLine(pen, Metrics.P(34), Metrics.P(98), width - Metrics.P(34), Metrics.P(98));
         }
 
-        // подписи строк
+        Ornaments.DrawIcon(g, IconKind.Diamond, new Rectangle(Metrics.P(30), Metrics.P(120), Metrics.P(6), Metrics.P(6)), Theme.Red);
+        Theme.DrawSpaced(g, "ПОВЕДЕНИЕ", Theme.SmallBold, Theme.Faint, Metrics.P(44), Metrics.P(117), 1.5f);
+
+        Ornaments.DrawIcon(g, IconKind.Diamond, new Rectangle(Metrics.P(30), Metrics.P(262), Metrics.P(6), Metrics.P(6)), Theme.Red);
         Theme.DrawSpaced(g, "ЗАДЕРЖКА ПЕРЕД ENTER, МС", Theme.SmallBold, Theme.Faint,
-            Metrics.P(28), Metrics.P(262), 1.2f);
+            Metrics.P(44), Metrics.P(259), 1.2f);
 
+        Ornaments.DrawIcon(g, IconKind.Diamond, new Rectangle(Metrics.P(30), Metrics.P(302), Metrics.P(6), Metrics.P(6)), Theme.Red);
         Theme.DrawSpaced(g, "ПРОВЕРКА ВВОДА", Theme.SmallBold, Theme.Faint,
-            Metrics.P(28), Metrics.P(302), 1.2f);
+            Metrics.P(44), Metrics.P(299), 1.2f);
 
-        Theme.DrawSpaced(g, "ВВОД", Theme.SmallBold, Theme.Faint, Metrics.P(28), Metrics.P(452), 1.4f);
+        Ornaments.DrawIcon(g, IconKind.Diamond, new Rectangle(Metrics.P(30), Metrics.P(454), Metrics.P(6), Metrics.P(6)), Theme.Red);
+        Theme.DrawSpaced(g, "ВВОД", Theme.SmallBold, Theme.Faint, Metrics.P(44), Metrics.P(451), 1.4f);
+
         using (var pen = new Pen(Theme.Line))
         {
             g.DrawLine(pen, Metrics.P(28), Metrics.P(470), Metrics.P(28) + Metrics.P(56), Metrics.P(470));
@@ -1146,24 +1294,31 @@ internal sealed class OverlayForm : Form
         TextRenderer.DrawText(g,
             "Текст попадает в игру вставкой через буфер обмена (Ctrl+V). Roblox не принимает эмуляцию клавиатуры, поэтому работает только вставка.",
             Theme.SmallFont,
-            new Rectangle(Metrics.P(28), Metrics.P(480), Math.Max(Metrics.P(160), width - Metrics.P(190)), Metrics.P(58)),
+            new Rectangle(Metrics.P(28), Metrics.P(480), Math.Max(Metrics.P(160), width - Metrics.P(268)), Metrics.P(58)),
             Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
 
-        if (_reiFigure != null)
-        {
-            int height = Metrics.P(430);
-            int artWidth = (int)(height * (_reiFigure.Width / (float)_reiFigure.Height));
-            var rect = new Rectangle(width - artWidth - Metrics.P(8), Metrics.P(330), artWidth, height);
+        Ornaments.DrawDottedRule(g, Metrics.P(28), width - Metrics.P(28), _settingsPanel.Height - Metrics.P(96), Theme.Line);
 
-            using var attributes = new System.Drawing.Imaging.ImageAttributes();
-            var matrix = new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.30f };
+        if (_reiFigure == null) return;
+
+        int height = Metrics.P(340);
+        int artWidth = (int)(height * (_reiFigure.Width / (float)_reiFigure.Height));
+        var rect = new Rectangle(width - artWidth - Metrics.P(8), _settingsPanel.Height - height - Metrics.P(90), artWidth, height);
+
+        using (var attributes = new System.Drawing.Imaging.ImageAttributes())
+        {
+            var matrix = new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.55f };
             attributes.SetColorMatrix(matrix);
             g.DrawImage(_reiFigure, rect, 0, 0, _reiFigure.Width, _reiFigure.Height, GraphicsUnit.Pixel, attributes);
+        }
 
-            var fadeRect = new Rectangle(rect.X - Metrics.P(8), rect.Y, rect.Width + Metrics.P(16), Metrics.P(170));
-            using var fade = new LinearGradientBrush(fadeRect, Theme.Paper, Color.FromArgb(0, Theme.Paper), LinearGradientMode.Vertical);
+        var fadeRect = new Rectangle(0, _settingsPanel.Height - Metrics.P(150), width, Metrics.P(150));
+        using (var fade = new LinearGradientBrush(fadeRect, Color.FromArgb(0, Theme.Paper), Theme.Paper, LinearGradientMode.Vertical))
+        {
             g.FillRectangle(fade, fadeRect);
         }
+
+        Ornaments.DrawDottedRule(g, Metrics.P(28), width - Metrics.P(28), _settingsPanel.Height - Metrics.P(96), Theme.Line);
     }
 
     private void ShowSettings(bool on)
