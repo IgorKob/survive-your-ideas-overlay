@@ -131,8 +131,8 @@ private bool _settingsHover;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        Size = new Size(Metrics.P(760), Metrics.P(900));
-        MinimumSize = new Size(Metrics.P(760), Metrics.P(700));
+        Size = new Size(Metrics.P(820), Metrics.P(900));
+        MinimumSize = new Size(Metrics.P(780), Metrics.P(700));
         BackColor = Theme.Shell;
         ForeColor = Theme.White;
         KeyPreview = true;
@@ -157,8 +157,8 @@ private bool _settingsHover;
             Padding = Padding.Empty
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Metrics.P(160)));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(56)));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(24)));
@@ -1203,13 +1203,13 @@ private bool _settingsHover;
             {
                 // панели показываем сразу — окно уже меняет размер синхронно
                 Bounds = _normalBounds;
-                MinimumSize = new Size(Metrics.P(760), Metrics.P(700));
+                MinimumSize = new Size(Metrics.P(780), Metrics.P(700));
                 ShowMainAfterCompact();
             }
             else
             {
                 Bounds = _normalBounds;
-                MinimumSize = new Size(Metrics.P(760), Metrics.P(700));
+                MinimumSize = new Size(Metrics.P(780), Metrics.P(700));
                 ShowMainAfterCompact();
             }
         }
@@ -1254,7 +1254,7 @@ private bool _settingsHover;
         else
         {
             Bounds = _normalBounds;
-            MinimumSize = new Size(Metrics.P(760), Metrics.P(700));
+            MinimumSize = new Size(Metrics.P(780), Metrics.P(700));
             if (!_normalRestored) ShowMainAfterCompact();
         }
     }
@@ -1750,7 +1750,7 @@ private bool _settingsHover;
 
         if (now >= _nextLook)
         {
-            _asciiLook = _rnd.Next(-3, 4);
+            _asciiLook = _rnd.Next(-2, 3);
             _lookUntil = now.AddMilliseconds(_rnd.Next(700, 1500));
             _nextLook = now.AddSeconds(_rnd.Next(4, 9));
             changed = true;
@@ -1764,15 +1764,15 @@ private bool _settingsHover;
         if (changed) _artPanel?.Invalidate();
     }
 
-    private const int AsciiCols = 100;
-    private const int AsciiRows = 59;
+    private const int AsciiCols = 140;
+    private const int AsciiRows = 84;
     private char[,]? _asciiGrid;
 
-    // найденные на арте глаза: строки 32–38, левый 31–44, правый 57–70
+    // глаза на сетке 140×84: строки 45–53, левый 50–65, правый 88–103
     private static readonly (int R0, int R1, int C0, int C1)[] EyeRects =
     {
-        (32, 38, 31, 44),
-        (32, 38, 57, 70)
+        (45, 53, 50, 65),
+        (45, 53, 88, 103)
     };
 
     private char[,] BuildAsciiGrid(Bitmap src)
@@ -1795,14 +1795,22 @@ private bool _settingsHover;
         return grid;
     }
 
-    private static char EyeCell(char[,] art, int r, int c, int shift, bool closed)
+    private static char EyeCell(char[,] art, int r, int c, int look, bool closed)
     {
         foreach ((int r0, int r1, int c0, int c1) in EyeRects)
         {
             if (r < r0 || r > r1 || c < c0 || c > c1) continue;
-            if (closed) return r == (r0 + r1) / 2 ? '-' : ' ';
-            int src = c - shift;
-            return src >= c0 && src <= c1 ? art[r, src] : ' ';
+
+            int mid = (r0 + r1) / 2;
+            if (closed) return r == mid ? '-' : art[r, c];
+
+            if (look != 0 && (r == mid || r == mid - 1))
+            {
+                int center = (c0 + c1) / 2 + look * 2;
+                if (c >= Math.Clamp(center - 1, c0, c1) && c <= Math.Clamp(center, c0, c1)) return '@';
+            }
+
+            return art[r, c];
         }
 
         return art[r, c];
@@ -1822,11 +1830,11 @@ private bool _settingsHover;
             _asciiCache.Clear();
         }
 
-        const int cellW = 6;
-        const int cellH = 10;
+        const int cellW = 5;
+        const int cellH = 9;
         var bmp = new Bitmap(AsciiCols * cellW, AsciiRows * cellH);
         using (var g = Graphics.FromImage(bmp))
-        using (var font = new Font("Consolas", 6.5f, FontStyle.Regular))
+        using (var font = new Font("Consolas", 5.5f, FontStyle.Regular))
         using (var brush = new SolidBrush(Theme.Frost))
         {
             g.Clear(Theme.Night);
@@ -1858,12 +1866,12 @@ private bool _settingsHover;
             Bitmap? ascii = AsciiArt(_asciiLook, _asciiBlink);
             if (ascii == null) return;
 
-            int ah = (int)(_artPanel.Height * 0.8);
+            int ah = (int)(_artPanel.Height * 0.97);
             int aw = (int)(ah * (ascii.Width / (float)ascii.Height));
-            int maxW = Math.Max(1, _artPanel.Width - Metrics.P(28));
+            int maxW = Math.Max(1, _artPanel.Width - Metrics.P(8));
             if (aw > maxW) { aw = maxW; ah = (int)(aw * (ascii.Height / (float)ascii.Width)); }
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
-            g.DrawImage(ascii, new Rectangle(_artPanel.Width - aw - Metrics.P(14), Metrics.P(14), aw, ah));
+            g.DrawImage(ascii, new Rectangle(_artPanel.Width - aw - Metrics.P(4), Metrics.P(6), aw, ah));
             return;
         }
 
