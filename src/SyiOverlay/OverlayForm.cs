@@ -89,7 +89,7 @@ private bool _settingsHover;
     private Stepper _setOpacity = null!;
     private TextBox _setTestBox = null!;
     private Label _setStatus = null!;
-    private Label _settingsBack = null!;
+    private Button _settingsBack = null!;
 
     private string _statusText = string.Empty;
     private bool _statusError;
@@ -1281,15 +1281,21 @@ private bool _settingsHover;
         _settingsPanel = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Shell, Visible = false };
         _settingsPanel.Paint += Settings_Paint;
 
-        _settingsBack = new Label
+        _settingsBack = new Button
         {
             Text = "Назад",
             Font = Theme.SmallBold,
             ForeColor = Theme.Red,
             BackColor = Theme.Card,
-            AutoSize = true,
+            FlatStyle = FlatStyle.Flat,
+            Size = new Size(Metrics.P(84), Metrics.P(28)),
             Cursor = Cursors.Hand
         };
+        _settingsBack.FlatAppearance.BorderSize = 0;
+        _settingsBack.AutoSize = false;
+        _settingsBack.TextAlign = ContentAlignment.MiddleCenter;
+        _settingsBack.Size = new Size(Metrics.P(84), Metrics.P(28));
+
         _settingsBack.Click += (_, _) => { ApplySettingsFromControls(); ShowSettings(false); };
 
         _setPreOpenChat = new CheckRow { Text = "Нажимать Enter перед словом (открыть чат)", BackColor = Theme.Card };
@@ -1533,13 +1539,10 @@ private bool _settingsHover;
             _settingsPanel.BringToFront();
             if (AnimationsOn) AnimateVeil(false);
         }
-        else if (AnimationsOn && _settingsPanel.Visible)
-        {
-            AnimateVeil(true);
-        }
         else
         {
             _settingsPanel.Visible = false;
+            if (AnimationsOn) AnimateVeil(false);
         }
         foreach (Control control in Controls)
         {
@@ -1763,21 +1766,21 @@ private bool _settingsHover;
 
     private Bitmap? AsciiArt(int look, bool blink)
     {
-        var src = (Bitmap)_reiFace!;
-        if (_reiFace == null) return null;
+        if (_reiFace is not Bitmap src) return null;
 
         var key = (look, blink);
         if (_asciiCache.TryGetValue(key, out Bitmap? cached)) return cached;
 
-        const int cols = 62;
-        const int rows = 46;
-        const int cellW = 7;
-        const int cellH = 13;
+        const int cols = 96;
+        const int rows = 74;
+        const int cellW = 6;
+        const int cellH = 10;
         const string ramp = " .:-=+*#%@";
+        int sampleW = Math.Max(1, src.Width - 28);
 
         var bmp = new Bitmap(cols * cellW, rows * cellH);
         using (var g = Graphics.FromImage(bmp))
-        using (var font = new Font("Consolas", 7.5f, FontStyle.Regular))
+        using (var font = new Font("Consolas", 6f, FontStyle.Regular))
         using (var brush = new SolidBrush(Theme.Frost))
         {
             g.Clear(Theme.Night);
@@ -1785,20 +1788,22 @@ private bool _settingsHover;
 
             for (int row = 0; row < rows; row++)
             {
-                bool eyeBand = row >= rows * 0.50f && row <= rows * 0.63f;
-                if (blink && eyeBand) continue;
+                bool eyeRow = row >= rows * 0.54f && row <= rows * 0.61f;
 
                 for (int col = 0; col < cols; col++)
                 {
-                    int sx = (int)((col + 0.5f) / cols * src.Width);
+                    bool eyeCol = col >= cols * 0.32f && col <= cols * 0.68f;
+                    if (blink && eyeRow && eyeCol) continue;
+
+                    int sx = (int)((col + 0.5f) / cols * sampleW);
                     int sy = (int)((row + 0.5f) / rows * src.Height);
 
-                    if (eyeBand && look != 0) sx = Math.Clamp(sx + look * 4, 0, src.Width - 1);
+                    if (eyeRow && eyeCol && look != 0) sx = Math.Clamp(sx + look * 2, 0, sampleW - 1);
 
                     int alpha = src.GetPixel(sx, sy).A;
-                    int index = alpha * (ramp.Length - 1) / 255;
-                    if (index <= 0) continue;
+                    if (alpha < 45) continue;
 
+                    int index = Math.Max(1, alpha * (ramp.Length - 1) / 255);
                     g.DrawString(ramp[index].ToString(), font, brush, col * cellW, row * cellH);
                 }
             }
@@ -1819,11 +1824,12 @@ private bool _settingsHover;
             Bitmap? ascii = AsciiArt(_asciiLook, _asciiBlink);
             if (ascii == null) return;
 
-            int ah = (int)(_artPanel.Height * 0.78);
+            int ah = (int)(_artPanel.Height * 0.8);
             int aw = (int)(ah * (ascii.Width / (float)ascii.Height));
-            if (aw > _artPanel.Width) { aw = _artPanel.Width; ah = (int)(aw * (ascii.Height / (float)ascii.Width)); }
+            int maxW = Math.Max(1, _artPanel.Width - Metrics.P(28));
+            if (aw > maxW) { aw = maxW; ah = (int)(aw * (ascii.Height / (float)ascii.Width)); }
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
-            g.DrawImage(ascii, new Rectangle(_artPanel.Width - aw - Metrics.P(8), Metrics.P(10), aw, ah));
+            g.DrawImage(ascii, new Rectangle(_artPanel.Width - aw - Metrics.P(14), Metrics.P(14), aw, ah));
             return;
         }
 
