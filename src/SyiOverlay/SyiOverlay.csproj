@@ -18,6 +18,7 @@
     <EmbeddedResource Include="Assets\rei_body_ink.png" LogicalName="SyiOverlay.rei_body_ink.png" />
     <EmbeddedResource Include="Assets\card_eva.png" LogicalName="SyiOverlay.card_eva.png" />
     <EmbeddedResource Include="Assets\card_side.png" LogicalName="SyiOverlay.card_side.png" />
+    <EmbeddedResource Include="Assets\nerv_emblem.png" LogicalName="SyiOverlay.nerv_emblem.png" />
   </ItemGroup>
 
 </Project>

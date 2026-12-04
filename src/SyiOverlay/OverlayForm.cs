@@ -22,6 +22,7 @@ internal sealed class OverlayForm : Form
     private readonly Image? _reiBody;
     private readonly Image? _cardEva;
     private readonly Image? _cardSide;
+    private readonly Image? _nervEmblem;
 
     private readonly Panel _header;
     private readonly CategoryList _sidebar;
@@ -87,6 +88,7 @@ internal sealed class OverlayForm : Form
         _reiBody = LoadArt("rei_body_ink.png");
         _cardEva = LoadArt("card_eva.png");
         _cardSide = LoadArt("card_side.png");
+        _nervEmblem = LoadArt("nerv_emblem.png");
 
         Text = "SYI Overlay — словарь Survive Your Ideas";
         FormBorderStyle = FormBorderStyle.None;
@@ -383,10 +385,10 @@ internal sealed class OverlayForm : Form
         }
         DrawEmblem(g);
 
-        Theme.DrawSpaced(g, "GOD'S IN HIS", Theme.Tiny, Theme.White, Metrics.P(18), Metrics.P(72), 0.3f);
-        Theme.DrawSpaced(g, "HEAVEN, ALL'S", Theme.Tiny, Theme.ShellMuted, Metrics.P(18), Metrics.P(80), 0.3f);
-        Theme.DrawSpaced(g, "RIGHT WITH", Theme.Tiny, Theme.ShellMuted, Metrics.P(18), Metrics.P(88), 0.3f);
-        Theme.DrawSpaced(g, "THE WORLD.", Theme.Tiny, Theme.White, Metrics.P(18), Metrics.P(96), 0.3f);
+        Theme.DrawSpaced(g, "GOD'S IN HIS", Theme.Tiny, Theme.White, Metrics.P(18), Metrics.P(76), 0.3f);
+        Theme.DrawSpaced(g, "HEAVEN, ALL'S", Theme.Tiny, Theme.ShellMuted, Metrics.P(18), Metrics.P(84), 0.3f);
+        Theme.DrawSpaced(g, "RIGHT WITH", Theme.Tiny, Theme.ShellMuted, Metrics.P(18), Metrics.P(92), 0.3f);
+        Theme.DrawSpaced(g, "THE WORLD.", Theme.Tiny, Theme.White, Metrics.P(18), Metrics.P(100), 0.3f);
 
         Theme.DrawSpaced(g, "EVANGELION", Theme.SmallBold, Theme.RedBright, Metrics.P(80), Metrics.P(18), 2.2f);
         int brand = Theme.MeasureSpaced(g, "EVANGELION", Theme.SmallBold, 2.2f);
@@ -430,40 +432,15 @@ internal sealed class OverlayForm : Form
             Metrics.P(548), Metrics.P(244), -90f, 2.2f);
     }
 
-    private static void DrawEmblem(Graphics g)
+    private void DrawEmblem(Graphics g)
     {
-        var state = g.Save();
-        g.TranslateTransform(Metrics.P(16), Metrics.P(10));
+        if (_nervEmblem == null) return;
 
-        using var leaf = new GraphicsPath();
-        leaf.StartFigure();
-        leaf.AddBezier(Metrics.P(6), Metrics.P(64), Metrics.P(10), Metrics.P(32), Metrics.P(28), Metrics.P(12), Metrics.P(50), Metrics.P(4));
-        leaf.AddBezier(Metrics.P(50), Metrics.P(4), Metrics.P(56), Metrics.P(28), Metrics.P(40), Metrics.P(50), Metrics.P(18), Metrics.P(62));
-        leaf.CloseFigure();
-
-        using (var fill = new SolidBrush(Theme.Red))
-        {
-            g.FillPath(fill, leaf);
-        }
-
-        using (var cut = new SolidBrush(Theme.Shell))
-        {
-            g.FillPolygon(cut, new[]
-            {
-                new Point(Metrics.P(24), Metrics.P(38)),
-                new Point(Metrics.P(44), Metrics.P(28)),
-                new Point(Metrics.P(38), Metrics.P(40)),
-                new Point(Metrics.P(30), Metrics.P(48))
-            });
-        }
-
-        TextRenderer.DrawText(g, "NERV", Theme.SmallBold,
-            new Rectangle(0, Metrics.P(48), Metrics.P(56), Metrics.P(12)), Theme.White,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
-
-        g.Restore(state);
+        int height = Metrics.P(44);
+        int width = (int)(height * (_nervEmblem.Width / (float)_nervEmblem.Height));
+        var rect = new Rectangle(Metrics.P(10), Metrics.P(16), width, height);
+        g.DrawImage(_nervEmblem, rect);
     }
-
     private void DrawPortrait(Graphics g)
     {
         if (_reiFace == null) return;
@@ -1941,6 +1918,7 @@ internal sealed class OverlayForm : Form
             _reiBody?.Dispose();
             _cardEva?.Dispose();
             _cardSide?.Dispose();
+            _nervEmblem?.Dispose();
         }
 
         base.Dispose(disposing);
