@@ -35,15 +35,11 @@ internal sealed class OverlayForm : Form
     private BufferedPanel _veil = null!;
     private int _veilAlpha;
     private bool _veilClosing;
-    private readonly Dictionary<(int Look, bool Blink), Bitmap> _asciiCache = new();
-    private bool _asciiBlink;
-    private int _asciiLook;
     private DateTime _nextBlink = DateTime.UtcNow;
     private DateTime _blinkUntil = DateTime.MinValue;
     private DateTime _nextLook = DateTime.UtcNow.AddSeconds(4);
     private DateTime _lookUntil = DateTime.MinValue;
     private readonly Random _rnd = new();
-    private System.Windows.Forms.Timer _asciiTimer = null!;
     private Label _toastText = null!;
     private System.Windows.Forms.Timer _toastTimer = null!;
     private readonly Panel _searchPanel;
@@ -84,7 +80,6 @@ private bool _settingsHover;
     private CheckRow _setSmooth = null!;
     private CheckRow _setTransitions = null!;
     private CheckRow _setVignette = null!;
-    private CheckRow _setAscii = null!;
     private Stepper _setDelay = null!;
     private Stepper _setOpacity = null!;
     private TextBox _setTestBox = null!;
@@ -344,9 +339,6 @@ private bool _settingsHover;
 
         _fxTimer.Tick += (_, _) => FxTick();
 
-        _asciiTimer = new System.Windows.Forms.Timer { Interval = 120 };
-        _asciiTimer.Tick += (_, _) => AsciiTick();
-        _asciiTimer.Start();
         _fxTimer.Start();
 
         _targetTimer.Interval = 150;
@@ -1304,7 +1296,6 @@ private bool _settingsHover;
         _setSmooth = new CheckRow { Text = "Плавная прокрутка списка", BackColor = Theme.Card };
         _setTransitions = new CheckRow { Text = "Анимации переходов и нажатий", BackColor = Theme.Card };
         _setVignette = new CheckRow { Text = "Виньетка (затемнение углов)", BackColor = Theme.Card };
-        _setAscii = new CheckRow { Text = "Арт Рей в ASCII (моргает и смотрит)", BackColor = Theme.Card };
 
         _setOpacity = new Stepper
         {
@@ -1373,7 +1364,7 @@ private bool _settingsHover;
 
         _settingsPanel.Controls.AddRange(new Control[]
         {
-            _settingsBack, _setPreOpenChat, _setTopMost, _setHotkeys, _setSmooth, _setTransitions, _setVignette, _setAscii, _setDelay, _setOpacity,
+            _settingsBack, _setPreOpenChat, _setTopMost, _setHotkeys, _setSmooth, _setTransitions, _setVignette,
             _setTestBox, testButton, reset, save, _setStatus
         });
 
@@ -1391,8 +1382,6 @@ private bool _settingsHover;
             _setSmooth.Location = new Point(Metrics.P(36), Metrics.P(448));
             _setTransitions.Location = new Point(Metrics.P(36), Metrics.P(482));
             _setVignette.Location = new Point(Metrics.P(36), Metrics.P(516));
-            _setAscii.Location = new Point(Metrics.P(36), Metrics.P(550));
-            _setAscii.Width = width - Metrics.P(72);
             _setOpacity.Location = new Point(width - Metrics.P(36) - _setOpacity.Width, Metrics.P(606));
             _setTopMost.Location = new Point(Metrics.P(36), Metrics.P(642));
             _setHotkeys.Location = new Point(Metrics.P(36), Metrics.P(718));
@@ -1524,7 +1513,6 @@ private bool _settingsHover;
             _setTopMost.Checked = _settings.TopMost;
             _setHotkeys.Checked = _settings.FavoriteHotkeys;
             _setSmooth.Checked = _settings.SmoothScroll;
-            _setAscii.Checked = _settings.AsciiArt;
             _setOpacity.Value = Math.Clamp(_settings.Opacity, 60, 100);
             _setTransitions.Checked = _settings.Transitions;
             _setVignette.Checked = _settings.Vignette;
@@ -1569,7 +1557,6 @@ private bool _settingsHover;
         _settings.SmoothScroll = _setSmooth.Checked;
         _settings.Transitions = _setTransitions.Checked;
         _settings.Vignette = _setVignette.Checked;
-        _settings.AsciiArt = _setAscii.Checked;
         _settings.CharDelayMs = _setDelay.Value;
         _settings.Opacity = _setOpacity.Value;
         Opacity = _settings.Opacity / 100.0;
@@ -1728,184 +1715,12 @@ private bool _settingsHover;
         _artPanel?.Invalidate();
     }
 
-    private void AsciiTick()
-    {
-        if (!_settings.AsciiArt) return;
-
-        DateTime now = DateTime.UtcNow;
-        bool changed = false;
-
-        if (now >= _nextBlink)
-        {
-            _asciiBlink = true;
-            _blinkUntil = now.AddMilliseconds(120);
-            _nextBlink = now.AddSeconds(_rnd.Next(3, 8));
-            changed = true;
-        }
-        else if (_asciiBlink && now >= _blinkUntil)
-        {
-            _asciiBlink = false;
-            changed = true;
-        }
-
-        if (now >= _nextLook)
-        {
-            _asciiLook = _rnd.Next(-2, 3);
-            _lookUntil = now.AddMilliseconds(_rnd.Next(700, 1500));
-            _nextLook = now.AddSeconds(_rnd.Next(4, 9));
-            changed = true;
-        }
-        else if (_asciiLook != 0 && now >= _lookUntil)
-        {
-            _asciiLook = 0;
-            changed = true;
-        }
-
-        if (changed) _artPanel?.Invalidate();
-    }
-
-    private const int AsciiCols = 140;
-    private const int AsciiRows = 84;
-    private char[,]? _asciiGrid;
-    private (int R0, int R1, int C0, int C1)[] _eyes = Array.Empty<(int, int, int, int)>();
-
-    private char[,] BuildAsciiGrid(Bitmap src)
-    {
-        const string ramp = " .:-=+*#%@";
-        var grid = new char[AsciiRows, AsciiCols];
-        int sampleW = Math.Max(1, src.Width - 28);
-
-        for (int r = 0; r < AsciiRows; r++)
-        {
-            for (int c = 0; c < AsciiCols; c++)
-            {
-                int sx = (int)((c + 0.5f) / AsciiCols * sampleW);
-                int sy = (int)((r + 0.5f) / AsciiRows * src.Height);
-                int alpha = src.GetPixel(Math.Clamp(sx, 0, sampleW - 1), sy).A;
-                grid[r, c] = alpha < 45 ? ' ' : ramp[Math.Max(1, alpha * (ramp.Length - 1) / 255)];
-            }
-        }
-
-        DetectEyes(grid);
-        return grid;
-    }
-
-    // ищем глаза по самым длинным ярким горизонтальным участкам
-    private void DetectEyes(char[,] grid)
-    {
-        var bestLeft = (Len: 0, R: -1, C0: 0, C1: 0);
-        var bestRight = (Len: 0, R: -1, C0: 0, C1: 0);
-
-        for (int r = 42; r <= 58; r++)
-        {
-            int c = 0;
-            while (c < AsciiCols)
-            {
-                if ("*#%@".IndexOf(grid[r, c]) < 0) { c++; continue; }
-                int start = c;
-                while (c < AsciiCols && "*#%@".IndexOf(grid[r, c]) >= 0) c++;
-                int len = c - start;
-                if (len < 3) continue;
-
-                if (start + len / 2 < 70)
-                {
-                    if (len > bestLeft.Len) bestLeft = (len, r, start, c - 1);
-                }
-                else if (len > bestRight.Len) bestRight = (len, r, start, c - 1);
-            }
-        }
-
-        var eyes = new List<(int, int, int, int)>(2);
-        if (bestLeft.R >= 0) eyes.Add((bestLeft.R - 2, bestLeft.R + 2, Math.Max(0, bestLeft.C0 - 1), Math.Min(AsciiCols - 1, bestLeft.C1 + 1)));
-        if (bestRight.R >= 0) eyes.Add((bestRight.R - 2, bestRight.R + 2, Math.Max(0, bestRight.C0 - 1), Math.Min(AsciiCols - 1, bestRight.C1 + 1)));
-
-        _eyes = eyes.Count > 0 ? eyes.ToArray() : new[] { (49, 54, 51, 64), (49, 53, 94, 106) };
-    }
-
-    private char EyeCell(char[,] art, int r, int c, int look, bool closed)
-    {
-        foreach ((int r0, int r1, int c0, int c1) in _eyes)
-        {
-            if (r < r0 || r > r1 || c < c0 || c > c1) continue;
-
-            int mid = (r0 + r1) / 2;
-
-            if (closed)
-            {
-                if (r < mid - 1 || r > mid + 1) return art[r, c];
-                return r == mid ? '-' : ' ';
-            }
-
-            if (look != 0 && r >= mid - 1 && r <= mid + 1)
-            {
-                int shifted = c - look;
-                return shifted >= c0 && shifted <= c1 ? art[r, shifted] : ' ';
-            }
-
-            return art[r, c];
-        }
-
-        return art[r, c];
-    }
-
-    private Bitmap? AsciiArt(int look, bool blink)
-    {
-        if (_reiFace is not Bitmap src) return null;
-
-        _asciiGrid ??= BuildAsciiGrid(src);
-
-        var key = (look, blink);
-        if (_asciiCache.TryGetValue(key, out Bitmap? cached)) return cached;
-        if (_asciiCache.Count > 8)
-        {
-            foreach (Bitmap old in _asciiCache.Values) old.Dispose();
-            _asciiCache.Clear();
-        }
-
-        const int cellW = 5;
-        const int cellH = 9;
-        var bmp = new Bitmap(AsciiCols * cellW, AsciiRows * cellH);
-        using (var g = Graphics.FromImage(bmp))
-        using (var font = new Font("Consolas", 5.5f, FontStyle.Regular))
-        using (var brush = new SolidBrush(Theme.Frost))
-        {
-            g.Clear(Theme.Night);
-            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit;
-
-            for (int r = 0; r < AsciiRows; r++)
-            {
-                for (int c = 0; c < AsciiCols; c++)
-                {
-                    char ch = EyeCell(_asciiGrid, r, c, look, blink);
-                    if (ch == ' ') continue;
-                    g.DrawString(ch.ToString(), font, brush, c * cellW, r * cellH);
-                }
-            }
-        }
-
-        _asciiCache[key] = bmp;
-        return bmp;
-    }
-
     private void Art_Paint(object? sender, PaintEventArgs e)
     {
         Graphics g = e.Graphics;
         g.Clear(Theme.Night);
         if (_reiFace == null) return;
 
-        if (_settings.AsciiArt)
-        {
-            Bitmap? ascii = AsciiArt(_asciiLook, _asciiBlink);
-            if (ascii == null) return;
-
-            int ah = (int)(_artPanel.Height * 0.97);
-            int aw = (int)(ah * (ascii.Width / (float)ascii.Height));
-            int maxW = Math.Max(1, _artPanel.Width - Metrics.P(8));
-            if (aw > maxW) { aw = maxW; ah = (int)(aw * (ascii.Height / (float)ascii.Width)); }
-            g.InterpolationMode = InterpolationMode.NearestNeighbor;
-            g.DrawImage(ascii, new Rectangle(_artPanel.Width - aw - Metrics.P(4), Metrics.P(6), aw, ah));
-            return;
-        }
 
         float opacity = SearchQuery.Length > 0 ? 0.35f : 1f;
         int height = (int)(_artPanel.Height * 0.98);

@@ -16,7 +16,6 @@ internal sealed class AppSettings
     public bool SmoothScroll { get; set; } = true;
     public bool Transitions { get; set; } = true;
     public bool Vignette { get; set; } = false;
-    public bool AsciiArt { get; set; } = false;
     public int WindowX { get; set; } = -1;
     public int WindowY { get; set; } = -1;
     public List<string> Favorites { get; set; } = new();
