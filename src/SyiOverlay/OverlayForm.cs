@@ -1802,12 +1802,17 @@ private bool _settingsHover;
             if (r < r0 || r > r1 || c < c0 || c > c1) continue;
 
             int mid = (r0 + r1) / 2;
-            if (closed) return r == mid ? '-' : art[r, c];
 
-            if (look != 0 && (r == mid || r == mid - 1))
+            if (closed)
             {
-                int center = (c0 + c1) / 2 + look * 2;
-                if (c >= Math.Clamp(center - 1, c0, c1) && c <= Math.Clamp(center, c0, c1)) return '@';
+                if (r < mid - 1 || r > mid + 1) return art[r, c];
+                return r == mid ? '-' : ' ';
+            }
+
+            if (look != 0 && r >= mid - 1 && r <= mid + 1)
+            {
+                int shifted = c - look;
+                return shifted >= c0 && shifted <= c1 ? art[r, shifted] : ' ';
             }
 
             return art[r, c];
