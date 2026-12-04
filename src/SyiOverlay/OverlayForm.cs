@@ -1738,7 +1738,7 @@ private bool _settingsHover;
         if (now >= _nextBlink)
         {
             _asciiBlink = true;
-            _blinkUntil = now.AddMilliseconds(180);
+            _blinkUntil = now.AddMilliseconds(120);
             _nextBlink = now.AddSeconds(_rnd.Next(3, 8));
             changed = true;
         }
@@ -1750,7 +1750,7 @@ private bool _settingsHover;
 
         if (now >= _nextLook)
         {
-            _asciiLook = _rnd.Next(-1, 2);
+            _asciiLook = _rnd.Next(-3, 4);
             _lookUntil = now.AddMilliseconds(_rnd.Next(700, 1500));
             _nextLook = now.AddSeconds(_rnd.Next(4, 9));
             changed = true;
@@ -1764,47 +1764,81 @@ private bool _settingsHover;
         if (changed) _artPanel?.Invalidate();
     }
 
+    private const int AsciiCols = 100;
+    private const int AsciiRows = 59;
+    private char[,]? _asciiGrid;
+
+    // найденные на арте глаза: строки 32–38, левый 31–44, правый 57–70
+    private static readonly (int R0, int R1, int C0, int C1)[] EyeRects =
+    {
+        (32, 38, 31, 44),
+        (32, 38, 57, 70)
+    };
+
+    private char[,] BuildAsciiGrid(Bitmap src)
+    {
+        const string ramp = " .:-=+*#%@";
+        var grid = new char[AsciiRows, AsciiCols];
+        int sampleW = Math.Max(1, src.Width - 28);
+
+        for (int r = 0; r < AsciiRows; r++)
+        {
+            for (int c = 0; c < AsciiCols; c++)
+            {
+                int sx = (int)((c + 0.5f) / AsciiCols * sampleW);
+                int sy = (int)((r + 0.5f) / AsciiRows * src.Height);
+                int alpha = src.GetPixel(Math.Clamp(sx, 0, sampleW - 1), sy).A;
+                grid[r, c] = alpha < 45 ? ' ' : ramp[Math.Max(1, alpha * (ramp.Length - 1) / 255)];
+            }
+        }
+
+        return grid;
+    }
+
+    private static char EyeCell(char[,] art, int r, int c, int shift, bool closed)
+    {
+        foreach ((int r0, int r1, int c0, int c1) in EyeRects)
+        {
+            if (r < r0 || r > r1 || c < c0 || c > c1) continue;
+            if (closed) return r == (r0 + r1) / 2 ? '-' : ' ';
+            int src = c - shift;
+            return src >= c0 && src <= c1 ? art[r, src] : ' ';
+        }
+
+        return art[r, c];
+    }
+
     private Bitmap? AsciiArt(int look, bool blink)
     {
         if (_reiFace is not Bitmap src) return null;
 
+        _asciiGrid ??= BuildAsciiGrid(src);
+
         var key = (look, blink);
         if (_asciiCache.TryGetValue(key, out Bitmap? cached)) return cached;
+        if (_asciiCache.Count > 8)
+        {
+            foreach (Bitmap old in _asciiCache.Values) old.Dispose();
+            _asciiCache.Clear();
+        }
 
-        const int cols = 96;
-        const int rows = 74;
         const int cellW = 6;
         const int cellH = 10;
-        const string ramp = " .:-=+*#%@";
-        int sampleW = Math.Max(1, src.Width - 28);
-
-        var bmp = new Bitmap(cols * cellW, rows * cellH);
+        var bmp = new Bitmap(AsciiCols * cellW, AsciiRows * cellH);
         using (var g = Graphics.FromImage(bmp))
-        using (var font = new Font("Consolas", 6f, FontStyle.Regular))
+        using (var font = new Font("Consolas", 6.5f, FontStyle.Regular))
         using (var brush = new SolidBrush(Theme.Frost))
         {
             g.Clear(Theme.Night);
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit;
 
-            for (int row = 0; row < rows; row++)
+            for (int r = 0; r < AsciiRows; r++)
             {
-                bool eyeRow = row >= rows * 0.54f && row <= rows * 0.61f;
-
-                for (int col = 0; col < cols; col++)
+                for (int c = 0; c < AsciiCols; c++)
                 {
-                    bool eyeCol = col >= cols * 0.32f && col <= cols * 0.68f;
-                    if (blink && eyeRow && eyeCol) continue;
-
-                    int sx = (int)((col + 0.5f) / cols * sampleW);
-                    int sy = (int)((row + 0.5f) / rows * src.Height);
-
-                    if (eyeRow && eyeCol && look != 0) sx = Math.Clamp(sx + look * 2, 0, sampleW - 1);
-
-                    int alpha = src.GetPixel(sx, sy).A;
-                    if (alpha < 45) continue;
-
-                    int index = Math.Max(1, alpha * (ramp.Length - 1) / 255);
-                    g.DrawString(ramp[index].ToString(), font, brush, col * cellW, row * cellH);
+                    char ch = EyeCell(_asciiGrid, r, c, look, blink);
+                    if (ch == ' ') continue;
+                    g.DrawString(ch.ToString(), font, brush, c * cellW, r * cellH);
                 }
             }
         }
