@@ -1767,13 +1767,7 @@ private bool _settingsHover;
     private const int AsciiCols = 140;
     private const int AsciiRows = 84;
     private char[,]? _asciiGrid;
-
-    // глаза на сетке 140×84: строки 45–53, левый 50–65, правый 88–103
-    private static readonly (int R0, int R1, int C0, int C1)[] EyeRects =
-    {
-        (49, 54, 51, 64),
-        (49, 53, 94, 106)
-    };
+    private (int R0, int R1, int C0, int C1)[] _eyes = Array.Empty<(int, int, int, int)>();
 
     private char[,] BuildAsciiGrid(Bitmap src)
     {
@@ -1792,12 +1786,45 @@ private bool _settingsHover;
             }
         }
 
+        DetectEyes(grid);
         return grid;
     }
 
-    private static char EyeCell(char[,] art, int r, int c, int look, bool closed)
+    // ищем глаза по самым длинным ярким горизонтальным участкам
+    private void DetectEyes(char[,] grid)
     {
-        foreach ((int r0, int r1, int c0, int c1) in EyeRects)
+        var bestLeft = (Len: 0, R: -1, C0: 0, C1: 0);
+        var bestRight = (Len: 0, R: -1, C0: 0, C1: 0);
+
+        for (int r = 42; r <= 58; r++)
+        {
+            int c = 0;
+            while (c < AsciiCols)
+            {
+                if ("*#%@".IndexOf(grid[r, c]) < 0) { c++; continue; }
+                int start = c;
+                while (c < AsciiCols && "*#%@".IndexOf(grid[r, c]) >= 0) c++;
+                int len = c - start;
+                if (len < 3) continue;
+
+                if (start + len / 2 < 70)
+                {
+                    if (len > bestLeft.Len) bestLeft = (len, r, start, c - 1);
+                }
+                else if (len > bestRight.Len) bestRight = (len, r, start, c - 1);
+            }
+        }
+
+        var eyes = new List<(int, int, int, int)>(2);
+        if (bestLeft.R >= 0) eyes.Add((bestLeft.R - 2, bestLeft.R + 2, Math.Max(0, bestLeft.C0 - 1), Math.Min(AsciiCols - 1, bestLeft.C1 + 1)));
+        if (bestRight.R >= 0) eyes.Add((bestRight.R - 2, bestRight.R + 2, Math.Max(0, bestRight.C0 - 1), Math.Min(AsciiCols - 1, bestRight.C1 + 1)));
+
+        _eyes = eyes.Count > 0 ? eyes.ToArray() : new[] { (49, 54, 51, 64), (49, 53, 94, 106) };
+    }
+
+    private char EyeCell(char[,] art, int r, int c, int look, bool closed)
+    {
+        foreach ((int r0, int r1, int c0, int c1) in _eyes)
         {
             if (r < r0 || r > r1 || c < c0 || c > c1) continue;
 
