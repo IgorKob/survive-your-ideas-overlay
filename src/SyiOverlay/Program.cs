@@ -17,6 +17,8 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        Application.ThreadException += (_, e) => { try { System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "crash.txt"), e.Exception.ToString()); } catch { } };
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { try { System.IO.File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "crash.txt"), e.ExceptionObject?.ToString() ?? "null"); } catch { } };
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);

@@ -32,6 +32,18 @@ internal sealed class OverlayForm : Form
     private Button _heroInsert = null!;
     private Button _heroFav = null!;
     private BufferedPanel _toast = null!;
+    private BufferedPanel _veil = null!;
+    private int _veilAlpha;
+    private bool _veilClosing;
+    private readonly Dictionary<(int Look, bool Blink), Bitmap> _asciiCache = new();
+    private bool _asciiBlink;
+    private int _asciiLook;
+    private DateTime _nextBlink = DateTime.UtcNow;
+    private DateTime _blinkUntil = DateTime.MinValue;
+    private DateTime _nextLook = DateTime.UtcNow.AddSeconds(4);
+    private DateTime _lookUntil = DateTime.MinValue;
+    private readonly Random _rnd = new();
+    private System.Windows.Forms.Timer _asciiTimer = null!;
     private Label _toastText = null!;
     private System.Windows.Forms.Timer _toastTimer = null!;
     private readonly Panel _searchPanel;
@@ -72,6 +84,7 @@ private bool _settingsHover;
     private CheckRow _setSmooth = null!;
     private CheckRow _setTransitions = null!;
     private CheckRow _setVignette = null!;
+    private CheckRow _setAscii = null!;
     private Stepper _setDelay = null!;
     private Stepper _setOpacity = null!;
     private TextBox _setTestBox = null!;
@@ -330,6 +343,10 @@ private bool _settingsHover;
         BuildSettingsPanel();
 
         _fxTimer.Tick += (_, _) => FxTick();
+
+        _asciiTimer = new System.Windows.Forms.Timer { Interval = 120 };
+        _asciiTimer.Tick += (_, _) => AsciiTick();
+        _asciiTimer.Start();
         _fxTimer.Start();
 
         _targetTimer.Interval = 150;
@@ -668,6 +685,12 @@ private bool _settingsHover;
 
     private void OnCategoryChanged()
     {
+        if (_list != null)
+        {
+            _list.AnimOffset = Metrics.P(12);
+            _fxTimer.Interval = 16;
+            _fxTimer.Start();
+        }
         CategoryList.Item? item = _sidebar.Selected;
         if (item == null) return;
 
@@ -1275,6 +1298,7 @@ private bool _settingsHover;
         _setSmooth = new CheckRow { Text = "Плавная прокрутка списка", BackColor = Theme.Card };
         _setTransitions = new CheckRow { Text = "Анимации переходов и нажатий", BackColor = Theme.Card };
         _setVignette = new CheckRow { Text = "Виньетка (затемнение углов)", BackColor = Theme.Card };
+        _setAscii = new CheckRow { Text = "Арт Рей в ASCII (моргает и смотрит)", BackColor = Theme.Card };
 
         _setOpacity = new Stepper
         {
@@ -1343,7 +1367,7 @@ private bool _settingsHover;
 
         _settingsPanel.Controls.AddRange(new Control[]
         {
-            _settingsBack, _setPreOpenChat, _setTopMost, _setHotkeys, _setSmooth, _setTransitions, _setVignette, _setDelay, _setOpacity,
+            _settingsBack, _setPreOpenChat, _setTopMost, _setHotkeys, _setSmooth, _setTransitions, _setVignette, _setAscii, _setDelay, _setOpacity,
             _setTestBox, testButton, reset, save, _setStatus
         });
 
@@ -1361,9 +1385,11 @@ private bool _settingsHover;
             _setSmooth.Location = new Point(Metrics.P(36), Metrics.P(448));
             _setTransitions.Location = new Point(Metrics.P(36), Metrics.P(482));
             _setVignette.Location = new Point(Metrics.P(36), Metrics.P(516));
-            _setOpacity.Location = new Point(width - Metrics.P(36) - _setOpacity.Width, Metrics.P(572));
-            _setTopMost.Location = new Point(Metrics.P(36), Metrics.P(608));
-            _setHotkeys.Location = new Point(Metrics.P(36), Metrics.P(684));
+            _setAscii.Location = new Point(Metrics.P(36), Metrics.P(550));
+            _setAscii.Width = width - Metrics.P(72);
+            _setOpacity.Location = new Point(width - Metrics.P(36) - _setOpacity.Width, Metrics.P(606));
+            _setTopMost.Location = new Point(Metrics.P(36), Metrics.P(642));
+            _setHotkeys.Location = new Point(Metrics.P(36), Metrics.P(718));
             _setPreOpenChat.Width = _setTopMost.Width = _setHotkeys.Width = width - Metrics.P(72);
             _setSmooth.Width = _setTransitions.Width = _setVignette.Width = width - Metrics.P(72);
             reset.Location = new Point(Metrics.P(36), height - Metrics.P(40));
@@ -1453,7 +1479,7 @@ private bool _settingsHover;
         DrawSection(g, "Проверка вставки", _setTestBox.Top - Metrics.P(22));
         DrawSection(g, "Внешний вид", Metrics.P(420));
         DrawSection(g, "Прозрачность окна, %", _setOpacity.Top - Metrics.P(22));
-        DrawSection(g, "Горячие клавиши", Metrics.P(660));
+        DrawSection(g, "Горячие клавиши", Metrics.P(694));
 
         TextRenderer.DrawText(g,
             "Текст попадает в игру вставкой через буфер обмена (Ctrl+V). Roblox не принимает эмуляцию клавиатуры, поэтому работает только вставка.",
@@ -1492,6 +1518,7 @@ private bool _settingsHover;
             _setTopMost.Checked = _settings.TopMost;
             _setHotkeys.Checked = _settings.FavoriteHotkeys;
             _setSmooth.Checked = _settings.SmoothScroll;
+            _setAscii.Checked = _settings.AsciiArt;
             _setOpacity.Value = Math.Clamp(_settings.Opacity, 60, 100);
             _setTransitions.Checked = _settings.Transitions;
             _setVignette.Checked = _settings.Vignette;
@@ -1500,7 +1527,20 @@ private bool _settingsHover;
             _setStatus.Text = string.Empty;
         }
 
-        _settingsPanel.Visible = on;
+        if (on)
+        {
+            _settingsPanel.Visible = true;
+            _settingsPanel.BringToFront();
+            if (AnimationsOn) AnimateVeil(false);
+        }
+        else if (AnimationsOn && _settingsPanel.Visible)
+        {
+            AnimateVeil(true);
+        }
+        else
+        {
+            _settingsPanel.Visible = false;
+        }
         foreach (Control control in Controls)
         {
             if (control == _settingsPanel || control == _compactPanel) continue;
@@ -1526,6 +1566,7 @@ private bool _settingsHover;
         _settings.SmoothScroll = _setSmooth.Checked;
         _settings.Transitions = _setTransitions.Checked;
         _settings.Vignette = _setVignette.Checked;
+        _settings.AsciiArt = _setAscii.Checked;
         _settings.CharDelayMs = _setDelay.Value;
         _settings.Opacity = _setOpacity.Value;
         Opacity = _settings.Opacity / 100.0;
@@ -1548,9 +1589,49 @@ private bool _settingsHover;
 
     private bool AnimationsOn => _settings.Transitions;
 
+    private void AnimateVeil(bool closing)
+    {
+        _veilClosing = closing;
+        _veilAlpha = closing ? 0 : 255;
+        _veil.Visible = true;
+        _veil.BringToFront();
+        _fxTimer.Interval = 16;
+        _fxTimer.Start();
+        FxTick();
+    }
+
     private void FxTick()
     {
         bool dirty = false;
+
+        if (_veil != null && (_veil.Visible || _veilAlpha > 0))
+        {
+            _veilAlpha += _veilClosing ? 26 : -26;
+            if (_veilClosing)
+            {
+                if (_veilAlpha >= 255)
+                {
+                    _veilAlpha = 255;
+                    if (_settingsPanel != null) _settingsPanel.Visible = false;
+                    _veilClosing = false;
+                }
+            }
+            else if (_veilAlpha <= 0)
+            {
+                _veilAlpha = 0;
+                if (_veil.Visible) _veil.Visible = false;
+            }
+
+            _veil.Invalidate();
+            dirty = true;
+        }
+
+        if (_list != null && _list.AnimOffset != 0)
+        {
+            _list.AnimOffset = Math.Abs(_list.AnimOffset) <= 2 ? 0 : _list.AnimOffset - Math.Sign(_list.AnimOffset) * 2;
+            _list.Invalidate();
+            dirty = true;
+        }
 
         if (_fxHighlight > 0)
         {
@@ -1644,11 +1725,107 @@ private bool _settingsHover;
         _artPanel?.Invalidate();
     }
 
+    private void AsciiTick()
+    {
+        if (!_settings.AsciiArt) return;
+
+        DateTime now = DateTime.UtcNow;
+        bool changed = false;
+
+        if (now >= _nextBlink)
+        {
+            _asciiBlink = true;
+            _blinkUntil = now.AddMilliseconds(180);
+            _nextBlink = now.AddSeconds(_rnd.Next(3, 8));
+            changed = true;
+        }
+        else if (_asciiBlink && now >= _blinkUntil)
+        {
+            _asciiBlink = false;
+            changed = true;
+        }
+
+        if (now >= _nextLook)
+        {
+            _asciiLook = _rnd.Next(-1, 2);
+            _lookUntil = now.AddMilliseconds(_rnd.Next(700, 1500));
+            _nextLook = now.AddSeconds(_rnd.Next(4, 9));
+            changed = true;
+        }
+        else if (_asciiLook != 0 && now >= _lookUntil)
+        {
+            _asciiLook = 0;
+            changed = true;
+        }
+
+        if (changed) _artPanel?.Invalidate();
+    }
+
+    private Bitmap? AsciiArt(int look, bool blink)
+    {
+        var src = (Bitmap)_reiFace!;
+        if (_reiFace == null) return null;
+
+        var key = (look, blink);
+        if (_asciiCache.TryGetValue(key, out Bitmap? cached)) return cached;
+
+        const int cols = 62;
+        const int rows = 46;
+        const int cellW = 7;
+        const int cellH = 13;
+        const string ramp = " .:-=+*#%@";
+
+        var bmp = new Bitmap(cols * cellW, rows * cellH);
+        using (var g = Graphics.FromImage(bmp))
+        using (var font = new Font("Consolas", 7.5f, FontStyle.Regular))
+        using (var brush = new SolidBrush(Theme.Frost))
+        {
+            g.Clear(Theme.Night);
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit;
+
+            for (int row = 0; row < rows; row++)
+            {
+                bool eyeBand = row >= rows * 0.50f && row <= rows * 0.63f;
+                if (blink && eyeBand) continue;
+
+                for (int col = 0; col < cols; col++)
+                {
+                    int sx = (int)((col + 0.5f) / cols * src.Width);
+                    int sy = (int)((row + 0.5f) / rows * src.Height);
+
+                    if (eyeBand && look != 0) sx = Math.Clamp(sx + look * 4, 0, src.Width - 1);
+
+                    int alpha = src.GetPixel(sx, sy).A;
+                    int index = alpha * (ramp.Length - 1) / 255;
+                    if (index <= 0) continue;
+
+                    g.DrawString(ramp[index].ToString(), font, brush, col * cellW, row * cellH);
+                }
+            }
+        }
+
+        _asciiCache[key] = bmp;
+        return bmp;
+    }
+
     private void Art_Paint(object? sender, PaintEventArgs e)
     {
         Graphics g = e.Graphics;
         g.Clear(Theme.Night);
         if (_reiFace == null) return;
+
+        if (_settings.AsciiArt)
+        {
+            Bitmap? ascii = AsciiArt(_asciiLook, _asciiBlink);
+            if (ascii == null) return;
+
+            int ah = (int)(_artPanel.Height * 0.78);
+            int aw = (int)(ah * (ascii.Width / (float)ascii.Height));
+            if (aw > _artPanel.Width) { aw = _artPanel.Width; ah = (int)(aw * (ascii.Height / (float)ascii.Width)); }
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.DrawImage(ascii, new Rectangle(_artPanel.Width - aw - Metrics.P(8), Metrics.P(10), aw, ah));
+            return;
+        }
 
         float opacity = SearchQuery.Length > 0 ? 0.35f : 1f;
         int height = (int)(_artPanel.Height * 0.98);

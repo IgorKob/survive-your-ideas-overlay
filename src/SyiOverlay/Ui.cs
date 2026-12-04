@@ -142,6 +142,7 @@ internal sealed class WordListView : Control
     public event EventHandler? BeforeActivation;
     public event Action<WordEntry>? WordClicked;
     internal event EventHandler? SelectionChanged;
+    internal int AnimOffset;
     public event Action<WordEntry>? WordRightClicked;
     public Action<Graphics, Rectangle, int, WordEntry, bool, bool>? RowPainter;
 
@@ -308,7 +309,7 @@ internal sealed class WordListView : Control
 
         for (int i = first; i < _items.Count && y < ClientSize.Height; i++, y += rowHeight)
         {
-            var row = new Rectangle(0, y, ClientSize.Width, rowHeight);
+            var row = new Rectangle(0, y + AnimOffset, ClientSize.Width, rowHeight);
             RowPainter?.Invoke(g, row, i, _items[i], i == SelectedIndex, i == HoverIndex);
         }
 
