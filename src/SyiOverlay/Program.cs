@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -27,6 +29,12 @@ internal static class Program
         string baseDir = AppContext.BaseDirectory;
         string dictPath = Path.Combine(baseDir, DictionaryFileName);
         string settingsPath = Path.Combine(baseDir, "settings.json");
+
+        if (args.Length > 0 && args[0].Equals("--bench", StringComparison.OrdinalIgnoreCase))
+        {
+            Bench(dictPath);
+            return;
+        }
 
         if (args.Length > 0 && args[0].Equals("--dump", StringComparison.OrdinalIgnoreCase))
         {
@@ -143,6 +151,72 @@ internal static class Program
 
         File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "sendto.log"),
             $"hwnd={handle} ok={ok} fg={foreground} match={foreground == hwnd} sent={sent}/{text.Length} enter={enter} text={text}");
+    }
+
+    /// <summary>Прогон синтетической нагрузки: отрисовка кадров списка и поиска.</summary>
+    private static void Bench(string dictPath)
+    {
+        List<WordEntry> words = WordData.Load(dictPath);
+
+        using var surface = new Bitmap(560, 700);
+        using Graphics g = Graphics.FromImage(surface);
+        var control = new WordListView { RowHeight = Metrics.P(40), Smooth = true, Width = 560, Height = 700 };
+
+        // прогреваем шрифты и картинки
+        control.RowPainter = (gr, bounds, index, entry, selected, hover) => PaintSample(gr, bounds, entry, selected);
+        control.SetItems(words);
+        control.OnPaintPublic(g);
+        Perf.Reset();
+
+        var rnd = new Random(7);
+        var sw = Stopwatch.StartNew();
+        int frames = 0;
+        long worst = 0;
+        while (sw.ElapsedMilliseconds < 2000)
+        {
+            long start = Stopwatch.GetTimestamp();
+            control.ScrollByPixels(rnd.Next(0, 120) - 40);
+            control.OnPaintPublic(g);
+            long spent = (Stopwatch.GetTimestamp() - start) * 1000 / Stopwatch.Frequency;
+            if (spent > worst) worst = spent;
+            frames++;
+        }
+
+        sw.Stop();
+        double fps = frames / sw.Elapsed.TotalSeconds;
+
+        // поиск по всем словам
+        var searchSw = Stopwatch.StartNew();
+        int hits = 0;
+        for (int i = 0; i < 200; i++)
+        {
+            WordEntry sample = words[rnd.Next(words.Count)];
+            string q = sample.Word[..Math.Min(3, sample.Word.Length)];
+            hits += words.Count(w => w.Word.Contains(q, StringComparison.OrdinalIgnoreCase));
+        }
+
+        searchSw.Stop();
+
+        string report = string.Join(Environment.NewLine,
+            $"words={words.Count}",
+            $"frames={frames} fps={fps:F0} worst_frame={worst}ms",
+            Perf.Report(),
+            $"search_200_queries={searchSw.ElapsedMilliseconds}ms hits={hits}");
+
+        File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "bench.txt"), report, new UTF8Encoding(true));
+        Console.WriteLine(report);
+    }
+
+    private static void PaintSample(Graphics g, Rectangle bounds, WordEntry entry, bool selected)
+    {
+        using (var back = new SolidBrush(selected ? Theme.Selection : Theme.Card)) g.FillRectangle(back, bounds);
+        using (var pen = new Pen(Theme.LineSoft)) g.DrawLine(pen, bounds.Left + 40, bounds.Bottom - 1, bounds.Right - 12, bounds.Bottom - 1);
+        TextRenderer.DrawText(g, entry.Word, Theme.WordFont, new Point(bounds.Left + 46, bounds.Top + 6), Theme.Ink,
+            TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+        TextRenderer.DrawText(g, entry.Description, Theme.DescFont, new Point(bounds.Left + 46, bounds.Top + 24), Theme.Muted,
+            TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+        TextRenderer.DrawText(g, entry.Category, Theme.Tiny, new Point(bounds.Right - 80, bounds.Top + 6), Theme.Faint,
+            TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
     }
 
     private static void Dump(string dictPath, string baseDir)

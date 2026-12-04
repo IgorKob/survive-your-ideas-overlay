@@ -21,7 +21,6 @@ internal sealed class OverlayForm : Form
     private readonly Image? _reiFace;
     private readonly Image? _reiBody;
     private readonly Image? _cardEva;
-    private readonly Image? _cardSide;
     private readonly Image? _nervEmblem;
 
     private readonly Panel _header;
@@ -37,6 +36,7 @@ internal sealed class OverlayForm : Form
 
 
     private bool _sending;
+private bool _settingsHover;
     private IntPtr _mouseHook;
     private Native.LowLevelMouseProc? _mouseProc;
     private Label _emptyLabel = null!;
@@ -49,6 +49,9 @@ internal sealed class OverlayForm : Form
     private CheckRow _setPreOpenChat = null!;
     private CheckRow _setTopMost = null!;
     private CheckRow _setHotkeys = null!;
+    private CheckRow _setSmooth = null!;
+    private CheckRow _setTransitions = null!;
+    private CheckRow _setVignette = null!;
     private Stepper _setDelay = null!;
     private TextBox _setTestBox = null!;
     private Label _setStatus = null!;
@@ -87,7 +90,6 @@ internal sealed class OverlayForm : Form
         _reiFace = LoadArt("rei_face_white.png");
         _reiBody = LoadArt("rei_body_ink.png");
         _cardEva = LoadArt("card_eva.png");
-        _cardSide = LoadArt("card_side.png");
         _nervEmblem = LoadArt("nerv_emblem.png");
 
         Text = "SYI Overlay — словарь Survive Your Ideas";
@@ -304,11 +306,6 @@ internal sealed class OverlayForm : Form
         DrawPortrait(g);
 
 
-        if (_header.Width >= Metrics.P(548))
-        {
-            DrawPhotoCard(g, _cardEva, new Rectangle(_header.Width - Metrics.P(286), Metrics.P(28), Metrics.P(94), Metrics.P(106)), -7f);
-            DrawPhotoCard(g, _cardSide, new Rectangle(_header.Width - Metrics.P(268), Metrics.P(148), Metrics.P(116), Metrics.P(74)), 6f);
-        }
         DrawEmblem(g);
 
         Theme.DrawSpaced(g, "GOD'S IN HIS", Theme.Tiny, Theme.White, Metrics.P(18), Metrics.P(76), 0.3f);
@@ -347,7 +344,7 @@ internal sealed class OverlayForm : Form
 
         TextRenderer.DrawText(g, "00", Theme.Mono, stamp, Theme.RedBright,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-        Theme.DrawSpaced(g, "REF. 00—549 · ISSUE A", Theme.SmallFont, Theme.White,
+        Theme.DrawSpaced(g, $"REF. 00—{_all.Count} · ISSUE A", Theme.SmallFont, Theme.White,
             Metrics.P(114), Metrics.P(195), 1.2f);
 
         DrawWindowButton(g, CompactButtonRect, "▭", _headerHover == 2);
@@ -376,36 +373,6 @@ internal sealed class OverlayForm : Form
         var rect = new Rectangle(_header.Width - width + Metrics.P(14), Metrics.P(16), width, height);
         g.DrawImage(_reiFace, rect);
     }
-    private void DrawPhotoCard(Graphics g, Image? image, Rectangle rect, float angle)
-    {
-        if (image == null) return;
-
-        var center = new Point(rect.Left + rect.Width / 2, rect.Top + rect.Height / 2);
-        var state = g.Save();
-        g.TranslateTransform(center.X, center.Y);
-        g.RotateTransform(angle);
-        var local = new Rectangle(-rect.Width / 2, -rect.Height / 2, rect.Width, rect.Height);
-
-        using (var shadow = new SolidBrush(Color.FromArgb(80, 0, 0, 0)))
-        {
-            g.FillRectangle(shadow, new Rectangle(local.X + Metrics.P(3), local.Y + Metrics.P(3), local.Width, local.Height));
-        }
-
-        g.DrawImage(image, local);
-
-        using (var frame = new Pen(Theme.White, 1.2f))
-        {
-            g.DrawRectangle(frame, local);
-        }
-
-        using (var red = new Pen(Theme.RedBright, 2f))
-        {
-            g.DrawLine(red, local.Left, local.Bottom - Metrics.P(3), local.Left + Metrics.P(16), local.Bottom - Metrics.P(3));
-        }
-
-        g.Restore(state);
-    }
-
     private void DrawWindowButton(Graphics g, Rectangle rect, string glyph, bool hover)
     {
         using (var fill = new SolidBrush(hover ? Theme.White : Color.FromArgb(230, Theme.White)))
@@ -589,7 +556,7 @@ internal sealed class OverlayForm : Form
             TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
         DrawCaution(g, new Point(0, _footer.Height - 10));
-        Theme.DrawVignette(g, ClientRectangle, 80);
+        if (_settings.Vignette) Theme.DrawVignette(g, ClientRectangle, 150);
     }
 
     private static void DrawCaution(Graphics g, Point origin)
@@ -698,6 +665,8 @@ internal sealed class OverlayForm : Form
     }
 
     // ================= список =================
+
+    private int _lastItemCount;
 
     private void RebuildList()
     {
@@ -1223,6 +1192,9 @@ internal sealed class OverlayForm : Form
         _setPreOpenChat = new CheckRow { Text = "Нажимать Enter перед словом (открыть чат)", BackColor = Theme.Card };
         _setTopMost = new CheckRow { Text = "Держать окно поверх всех окон", BackColor = Theme.Card };
         _setHotkeys = new CheckRow { Text = "Горячие клавиши F1–F4 для избранного", BackColor = Theme.Card };
+        _setSmooth = new CheckRow { Text = "Плавная прокрутка списка", BackColor = Theme.Card };
+        _setTransitions = new CheckRow { Text = "Анимации переходов и нажатий", BackColor = Theme.Card };
+        _setVignette = new CheckRow { Text = "Виньетка (затемнение углов)", BackColor = Theme.Card };
 
         _setDelay = new Stepper
         {
@@ -1282,7 +1254,7 @@ internal sealed class OverlayForm : Form
 
         _settingsPanel.Controls.AddRange(new Control[]
         {
-            _settingsBack, _setPreOpenChat, _setTopMost, _setHotkeys, _setDelay,
+            _settingsBack, _setPreOpenChat, _setTopMost, _setHotkeys, _setSmooth, _setTransitions, _setVignette, _setDelay,
             _setTestBox, testButton, reset, save, _setStatus
         });
 
@@ -1292,16 +1264,20 @@ internal sealed class OverlayForm : Form
             int height = _settingsPanel.ClientSize.Height;
             _settingsBack.Location = new Point(width - _settingsBack.Width - Metrics.P(36), Metrics.P(34));
             _setPreOpenChat.Location = new Point(Metrics.P(36), Metrics.P(158));
-            _setTopMost.Location = new Point(Metrics.P(36), Metrics.P(192));
-            _setHotkeys.Location = new Point(Metrics.P(36), Metrics.P(226));
+            _setTopMost.Location = new Point(Metrics.P(36), Metrics.P(190));
+            _setHotkeys.Location = new Point(Metrics.P(36), Metrics.P(222));
+            _setSmooth.Location = new Point(Metrics.P(36), Metrics.P(254));
+            _setTransitions.Location = new Point(Metrics.P(36), Metrics.P(286));
+            _setVignette.Location = new Point(Metrics.P(36), Metrics.P(318));
             _setPreOpenChat.Width = _setTopMost.Width = _setHotkeys.Width = width - Metrics.P(72);
-            _setDelay.Location = new Point(width - Metrics.P(36) - _setDelay.Width, Metrics.P(266));
-            _setTestBox.Location = new Point(Metrics.P(36), Metrics.P(336));
+            _setSmooth.Width = _setTransitions.Width = _setVignette.Width = width - Metrics.P(72);
+            _setDelay.Location = new Point(width - Metrics.P(36) - _setDelay.Width, Metrics.P(358));
+            _setTestBox.Location = new Point(Metrics.P(36), Metrics.P(550));
             _setTestBox.Width = Math.Max(Metrics.P(160), width - Metrics.P(72));
-            testButton.Location = new Point(Metrics.P(36), Metrics.P(374));
-            _setStatus.Location = new Point(Metrics.P(36), Metrics.P(420));
-            reset.Location = new Point(Metrics.P(36), height - Metrics.P(72));
-            save.Location = new Point(width - Metrics.P(36) - save.Width, height - Metrics.P(72));
+            testButton.Location = new Point(Metrics.P(36), Metrics.P(586));
+            _setStatus.Location = new Point(Metrics.P(36), Metrics.P(628));
+            reset.Location = new Point(Metrics.P(36), height - Metrics.P(60));
+            save.Location = new Point(width - Metrics.P(36) - save.Width, height - Metrics.P(60));
             _settingsPanel.Invalidate();
         };
 
@@ -1349,6 +1325,8 @@ internal sealed class OverlayForm : Form
             g.DrawLine(accent, card.Right - Metrics.P(3), card.Top + 1, card.Right - Metrics.P(3), card.Top + Metrics.P(9));
         }
 
+        if (_settings.Vignette) Theme.DrawVignette(g, ClientRectangle, 105);
+
         Theme.DrawSpaced(g, "EVA-00 // SETTINGS", Theme.SmallBold, Theme.Red, Metrics.P(36), Metrics.P(32), 2f);
 
         TextRenderer.DrawText(g, "НАСТРОЙКИ", Theme.Display, new Point(Metrics.P(34), Metrics.P(46)),
@@ -1362,40 +1340,39 @@ internal sealed class OverlayForm : Form
             g.DrawLine(pen, Metrics.P(36), Metrics.P(116), width - Metrics.P(36), Metrics.P(116));
         }
 
-        DrawSection(g, "ПОВЕДЕНИЕ", "行動", Metrics.P(136));
-        DrawSection(g, "ЗАДЕРЖКА ПЕРЕД ENTER, МС", "遅延", Metrics.P(272));
-        DrawSection(g, "ПРОВЕРКА ВВОДА", "記録", Metrics.P(312));
-        DrawSection(g, "ВВОД", "入力", Metrics.P(462));
+        DrawSection(g, "ПОВЕДЕНИЕ", "行動", _setPreOpenChat.Top - Metrics.P(24));
+        DrawSection(g, "ЗАДЕРЖКА ПЕРЕД ENTER, МС", "遅延", _setDelay.Top - Metrics.P(22));
+        DrawSection(g, "ПРОВЕРКА ВВОДА", "記録", _setTestBox.Top - Metrics.P(24));
 
-        Ornaments.DrawRotatedSpaced(g, "設定 ・ SYSTEM CONFIG", Theme.JapanSmall, Color.FromArgb(120, Theme.Faint),
-            width - Metrics.P(44), height - Metrics.P(40), -90f, 1.4f);
+        int inputTop = _setStatus.Top + Metrics.P(38);
+        DrawSection(g, "ВВОД", "入力", inputTop);
 
-        using (var pen = new Pen(Theme.LineSoft))
+        using (var rule = new Pen(Theme.Line))
         {
-            g.DrawLine(pen, Metrics.P(36), Metrics.P(480), Metrics.P(36) + Metrics.P(56), Metrics.P(480));
+            g.DrawLine(rule, Metrics.P(36), inputTop + Metrics.P(20), Metrics.P(36) + Metrics.P(56), inputTop + Metrics.P(20));
         }
 
         TextRenderer.DrawText(g,
             "Текст попадает в игру вставкой через буфер обмена (Ctrl+V). Roblox не принимает эмуляцию клавиатуры, поэтому работает только вставка.",
             Theme.SmallFont,
-            new Rectangle(Metrics.P(36), Metrics.P(490), Math.Max(Metrics.P(160), width - Metrics.P(240)), Metrics.P(64)),
+            new Rectangle(Metrics.P(36), inputTop + Metrics.P(30), Math.Max(Metrics.P(160), width - Metrics.P(80)), Metrics.P(64)),
             Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
 
-        Theme.DrawVignette(g, ClientRectangle, 55);
+        Ornaments.DrawRotatedSpaced(g, "設定 ・ SYSTEM CONFIG", Theme.JapanSmall, Color.FromArgb(120, Theme.Faint),
+            width - Metrics.P(44), height - Metrics.P(40), -90f, 1.4f);
 
         if (_reiBody != null && width >= Metrics.P(540))
         {
-            int bodyHeight = Metrics.P(330);
+            int bodyHeight = Metrics.P(230);
             int bodyWidth = (int)(bodyHeight * (_reiBody.Width / (float)_reiBody.Height));
-            var bodyRect = new Rectangle(width - bodyWidth - Metrics.P(30), height - bodyHeight - Metrics.P(94), bodyWidth, bodyHeight);
+            var bodyRect = new Rectangle(width - bodyWidth - Metrics.P(14), height - bodyHeight - Metrics.P(52), bodyWidth, bodyHeight);
 
             using var attributes = new System.Drawing.Imaging.ImageAttributes();
-            var matrix = new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.20f };
+            var matrix = new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.16f };
             attributes.SetColorMatrix(matrix);
             g.DrawImage(_reiBody, bodyRect, 0, 0, _reiBody.Width, _reiBody.Height, GraphicsUnit.Pixel, attributes);
         }
     }
-
     private static void DrawSection(Graphics g, string text, string jp, int y)
     {
         Ornaments.DrawIcon(g, IconKind.Diamond, new Rectangle(Metrics.P(36), y + Metrics.P(4), Metrics.P(6), Metrics.P(6)), Theme.Red);
@@ -1414,6 +1391,9 @@ internal sealed class OverlayForm : Form
             _setPreOpenChat.Checked = _settings.PreOpenChat;
             _setTopMost.Checked = _settings.TopMost;
             _setHotkeys.Checked = _settings.FavoriteHotkeys;
+            _setSmooth.Checked = _settings.SmoothScroll;
+            _setTransitions.Checked = _settings.Transitions;
+            _setVignette.Checked = _settings.Vignette;
             _setDelay.Value = Math.Clamp(_settings.CharDelayMs, 0, 600);
             _setTestBox.Clear();
             _setStatus.Text = string.Empty;
@@ -1442,7 +1422,11 @@ internal sealed class OverlayForm : Form
         _settings.PreOpenChat = _setPreOpenChat.Checked;
         _settings.TopMost = _setTopMost.Checked;
         _settings.FavoriteHotkeys = _setHotkeys.Checked;
+        _settings.SmoothScroll = _setSmooth.Checked;
+        _settings.Transitions = _setTransitions.Checked;
+        _settings.Vignette = _setVignette.Checked;
         _settings.CharDelayMs = _setDelay.Value;
+        ApplyAnimationSettings();
         SaveSettings();
         RegisterFavoriteHotkeys();
         BuildCategories();
@@ -1458,6 +1442,12 @@ internal sealed class OverlayForm : Form
     }
 
     // ================= прочее =================
+
+    private void ApplyAnimationSettings()
+    {
+        if (_list != null) _list.Smooth = _settings.SmoothScroll;
+        Invalidate(true);
+    }
 
     private void SaveSettings() => _settings.Save(_settingsPath);
 
@@ -1684,7 +1674,6 @@ internal sealed class OverlayForm : Form
             _reiFace?.Dispose();
             _reiBody?.Dispose();
             _cardEva?.Dispose();
-            _cardSide?.Dispose();
             _nervEmblem?.Dispose();
         }
 

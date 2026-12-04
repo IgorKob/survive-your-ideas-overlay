@@ -145,6 +145,7 @@ internal sealed class WordListView : Control
     public Action<Graphics, Rectangle, int, WordEntry, bool, bool>? RowPainter;
 
     internal int RowHeight = Metrics.P(40);
+    internal bool Smooth = true;
     internal int SelectedIndex = -1;
     internal int HoverIndex { get; private set; } = -1;
     internal IReadOnlyList<WordEntry> Items => _items;
@@ -204,7 +205,26 @@ internal sealed class WordListView : Control
     internal void ScrollByPixels(int pixels)
     {
         _targetOffset = Math.Clamp(_targetOffset + pixels, 0, MaxOffset);
+
+        if (!Smooth)
+        {
+            _offset = _targetOffset;
+            _anim.Stop();
+            Invalidate();
+            return;
+        }
+
         if (!_anim.Enabled) _anim.Start();
+    }
+
+    internal void JumpTo(int index)
+    {
+        if (index < 0 || index >= _items.Count) return;
+        int top = index * RowHeight;
+        _offset = top;
+        _targetOffset = top;
+        _anim.Stop();
+        Invalidate();
     }
 
     internal void Page(int direction)
@@ -265,12 +285,20 @@ internal sealed class WordListView : Control
         return (thumbTop, thumbHeight);
     }
 
-    protected override void OnPaint(PaintEventArgs e)
+    internal void OnPaintPublic(Graphics g) => PaintList(g);
+
+    protected override void OnPaint(PaintEventArgs e) => PaintList(e.Graphics);
+
+    private void PaintList(Graphics g)
     {
-        Graphics g = e.Graphics;
+        long frameStart = Perf.Begin();
         using (var brush = new SolidBrush(Theme.Card)) g.FillRectangle(brush, ClientRectangle);
 
-        if (_items.Count == 0) return;
+        if (_items.Count == 0)
+        {
+            Perf.End(frameStart);
+            return;
+        }
 
         int rowHeight = Math.Max(1, RowHeight);
         int first = Math.Max(0, (int)(_offset / rowHeight));
@@ -282,7 +310,11 @@ internal sealed class WordListView : Control
             RowPainter?.Invoke(g, row, i, _items[i], i == SelectedIndex, i == HoverIndex);
         }
 
-        if (MaxOffset <= 0) return;
+        if (MaxOffset <= 0)
+        {
+            Perf.End(frameStart);
+            return;
+        }
 
         int trackWidth = Metrics.P(12);
         int trackX = ClientSize.Width - trackWidth;
@@ -294,6 +326,7 @@ internal sealed class WordListView : Control
         var (thumbTop, thumbHeight) = Thumb();
         using var thumb = new SolidBrush(_thumbHover || _draggingScroll ? Theme.RedBright : Theme.Blue);
         g.FillRectangle(thumb, trackX + Metrics.P(4), thumbTop, Metrics.P(4), thumbHeight);
+        Perf.End(frameStart);
     }
 
     protected override void Dispose(bool disposing)
@@ -663,7 +696,7 @@ internal sealed class CategoryList : Panel
             TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         Theme.DrawSpaced(g, "EVANGELION", Theme.SmallBold, Theme.Ink, Metrics.P(78), baseY + Metrics.P(26), 1.2f);
         Theme.DrawSpaced(g, "WORD INDEX", Theme.SmallFont, Theme.Faint, Metrics.P(78), baseY + Metrics.P(40), 1.1f);
-        Theme.DrawVignette(g, ClientRectangle, 55);
+        Theme.DrawVignette(g, ClientRectangle, 105);
 
         using (var red = new SolidBrush(Theme.Red))
         {

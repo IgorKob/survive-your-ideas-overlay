@@ -13,6 +13,9 @@ internal sealed class AppSettings
     public bool TopMost { get; set; } = true;
     public bool FavoriteHotkeys { get; set; } = true;
     public int CharDelayMs { get; set; } = 150;
+    public bool SmoothScroll { get; set; } = true;
+    public bool Transitions { get; set; } = true;
+    public bool Vignette { get; set; } = true;
     public int WindowX { get; set; } = -1;
     public int WindowY { get; set; } = -1;
     public List<string> Favorites { get; set; } = new();

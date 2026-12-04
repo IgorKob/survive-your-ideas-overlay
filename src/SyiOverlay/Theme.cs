@@ -130,8 +130,8 @@ internal static class Theme
                     float dx = (x - size / 2f) / (size / 2f);
                     float dy = (y - size / 2f) / (size / 2f);
                     float radius = (float)Math.Sqrt(dx * dx + dy * dy) / 1.4142f;
-                    float strength = Math.Clamp((radius - 0.35f) / 0.65f, 0f, 1f);
-                    int a = (int)(alpha * strength * strength);
+                    float strength = Math.Clamp((radius - 0.2f) / 0.8f, 0f, 1f);
+                    int a = (int)(alpha * strength * (0.35f + 0.65f * strength));
                     if (a <= 0) continue;
                     vignette.SetPixel(x, y, Color.FromArgb(a, 0, 0, 0));
                 }
