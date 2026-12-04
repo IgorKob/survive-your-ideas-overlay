@@ -670,11 +670,11 @@ internal sealed class CategoryList : Panel
 
             string count = item.Count.ToString();
             int countWidth = TextRenderer.MeasureText(g, count, Theme.Mono, Size.Empty, flags).Width;
-            int countX = Width - Metrics.P(16) - countWidth;
+            int countX = Width - Metrics.P(14) - countWidth;
             TextRenderer.DrawText(g, count, Theme.Mono, new Point(countX, y + Metrics.P(8)),
                 active ? Theme.Ink : Theme.Faint, flags);
 
-            int labelX = item.Favorites ? Metrics.P(44) : Metrics.P(60);
+            int labelX = item.Favorites ? Metrics.P(44) : Metrics.P(58);
             string label = item.Favorites ? "ИЗБРАННОЕ" : item.Label;
             int labelWidth = TextRenderer.MeasureText(g, label, active ? Theme.SmallBold : Theme.SmallFont, Size.Empty, flags).Width;
             int dotsStart = labelX + labelWidth + Metrics.P(5);

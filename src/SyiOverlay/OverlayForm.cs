@@ -108,8 +108,8 @@ private bool _settingsHover;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        Size = new Size(Metrics.P(560), Metrics.P(800));
-        MinimumSize = new Size(Metrics.P(520), Metrics.P(680));
+        Size = new Size(Metrics.P(600), Metrics.P(800));
+        MinimumSize = new Size(Metrics.P(560), Metrics.P(680));
         BackColor = Theme.Shell;
         ForeColor = Theme.White;
         KeyPreview = true;
@@ -133,9 +133,9 @@ private bool _settingsHover;
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Metrics.P(186)));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Metrics.P(196)));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(250)));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(230)));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(44)));
 
@@ -316,75 +316,58 @@ private bool _settingsHover;
 
         using (var bg = new LinearGradientBrush(_header.ClientRectangle, Theme.Shell, Theme.Shell2, LinearGradientMode.Vertical))
         {
-            g.FillRectangle(bg, ClientRectangle);
+            g.FillRectangle(bg, _header.ClientRectangle);
         }
 
         DrawPortrait(g);
-
-
         DrawEmblem(g);
 
-        Theme.DrawSpaced(g, "GOD'S IN HIS", Theme.Tiny, Theme.White, Metrics.P(18), Metrics.P(76), 0.3f);
-        Theme.DrawSpaced(g, "HEAVEN, ALL'S", Theme.Tiny, Theme.ShellMuted, Metrics.P(18), Metrics.P(84), 0.3f);
-        Theme.DrawSpaced(g, "RIGHT WITH", Theme.Tiny, Theme.ShellMuted, Metrics.P(18), Metrics.P(92), 0.3f);
-        Theme.DrawSpaced(g, "THE WORLD.", Theme.Tiny, Theme.White, Metrics.P(18), Metrics.P(100), 0.3f);
-
-        Theme.DrawSpaced(g, "EVANGELION", Theme.SmallBold, Theme.RedBright, Metrics.P(80), Metrics.P(18), 2.2f);
+        // ГРУППА 1 — бренд (кикер)
+        Theme.DrawSpaced(g, "EVANGELION", Theme.SmallBold, Theme.RedBright, Metrics.P(80), Metrics.P(20), 2.2f);
         int brand = Theme.MeasureSpaced(g, "EVANGELION", Theme.SmallBold, 2.2f);
-        Theme.DrawSpaced(g, "WORD INDEX", Theme.SmallFont, Theme.White, Metrics.P(80) + brand + Metrics.P(8), Metrics.P(19), 1.6f);
+        Theme.DrawSpaced(g, "WORD INDEX", Theme.SmallFont, Theme.ShellMuted, Metrics.P(80) + brand + Metrics.P(10), Metrics.P(20), 1.4f);
 
-        TextRenderer.DrawText(g, "SURVIVE", Theme.Display, new Point(Metrics.P(77), Metrics.P(32)),
+        // ГРУППА 2 — название
+        TextRenderer.DrawText(g, "SURVIVE", Theme.Display, new Point(Metrics.P(77), Metrics.P(36)),
             Theme.White, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-        TextRenderer.DrawText(g, "YOUR IDEAS", Theme.Display, new Point(Metrics.P(77), Metrics.P(66)),
+        TextRenderer.DrawText(g, "YOUR IDEAS", Theme.Display, new Point(Metrics.P(77), Metrics.P(70)),
             Theme.White, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
-        TextRenderer.DrawText(g, "生き残る、あなたのアイデア", Theme.Japan,
-            new Point(Metrics.P(80), Metrics.P(112)), Theme.ShellMuted, TextFormatFlags.NoPrefix);
-
-        Theme.DrawSpaced(g, $"СЛОВАРЬ · {_all.Count} СЛОВ", Theme.SmallFont, Theme.White,
-            Metrics.P(80), Metrics.P(130), 1.4f);
-
-        Ornaments.DrawIcon(g, IconKind.Eye, new Rectangle(Metrics.P(80), Metrics.P(152), Metrics.P(11), Metrics.P(11)), Theme.White);
-        Theme.DrawSpaced(g, "F8 — СКРЫТЬ · F9 — ПОИСК", Theme.SmallFont, Theme.ShellMuted,
-            Metrics.P(98), Metrics.P(151), 1.1f);
-
-        Ornaments.DrawIcon(g, IconKind.Star, new Rectangle(Metrics.P(80), Metrics.P(168), Metrics.P(11), Metrics.P(11)), Theme.White);
-        Theme.DrawSpaced(g, "F1–F4 — ИЗБРАННОЕ", Theme.SmallFont, Theme.ShellMuted,
-            Metrics.P(98), Metrics.P(167), 1.1f);
-
-        var stamp = new Rectangle(Metrics.P(80), Metrics.P(192), Metrics.P(26), Metrics.P(17));
-        using (var pen = new Pen(Theme.RedBright, 1.2f))
+        // разделитель между названием и мета-строкой
+        using (var rule = new SolidBrush(Theme.Red))
         {
-            g.DrawRectangle(pen, stamp);
+            g.FillRectangle(rule, Metrics.P(80), Metrics.P(118), Metrics.P(48), Metrics.P(2));
         }
 
-        TextRenderer.DrawText(g, "00", Theme.Mono, stamp, Theme.RedBright,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-        Theme.DrawSpaced(g, $"REF. 00—{_all.Count} · ISSUE A", Theme.SmallFont, Theme.White,
-            Metrics.P(114), Metrics.P(195), 1.2f);
+        // ГРУППА 3 — мета: словарь + подсказки одной строкой
+        TextRenderer.DrawText(g, $"{_all.Count} слов", Theme.SmallBold,
+            new Point(Metrics.P(80), Metrics.P(128)), Theme.White, TextFormatFlags.NoPrefix);
+
+        Theme.DrawSpaced(g, "·  F8 скрыть  ·  F9 компакт  ·  F1–F4 избранное", Theme.SmallFont, Theme.ShellMuted,
+            Metrics.P(140), Metrics.P(129), 0.6f);
+
+        // девиз — отдельно, внизу слева, мелко и тихо
+        TextRenderer.DrawText(g, "GOD'S IN HIS HEAVEN, ALL'S RIGHT WITH THE WORLD.", Theme.Tiny,
+            new Point(Metrics.P(80), Metrics.P(170)), Color.FromArgb(140, Theme.ShellMuted), TextFormatFlags.NoPrefix);
 
         DrawWindowButton(g, CompactButtonRect, "▭", _headerHover == 2);
         DrawWindowButton(g, MinButtonRect, "—", _headerHover == 1);
         DrawWindowButton(g, CloseButtonRect, "✕", _headerHover == 0);
-
-        Ornaments.DrawRotatedSpaced(g, "EVANGELION: 00", Theme.SmallFont, Color.FromArgb(150, Theme.ShellMuted),
-            Metrics.P(548), Metrics.P(244), -90f, 2.2f);
     }
-
     private void DrawEmblem(Graphics g)
     {
         if (_nervEmblem == null) return;
 
-        int height = Metrics.P(44);
+        int height = Metrics.P(46);
         int width = (int)(height * (_nervEmblem.Width / (float)_nervEmblem.Height));
-        var rect = new Rectangle(Metrics.P(10), Metrics.P(16), width, height);
+        var rect = new Rectangle(Metrics.P(12), Metrics.P(18), width, height);
         g.DrawImage(_nervEmblem, rect);
     }
     private void DrawPortrait(Graphics g)
     {
         if (_reiFace == null) return;
 
-        int height = Metrics.P(232);
+        int height = Metrics.P(214);
         int width = (int)(height * (_reiFace.Width / (float)_reiFace.Height));
         var rect = new Rectangle(_header.Width - width + Metrics.P(14), Metrics.P(16), width, height);
         g.DrawImage(_reiFace, rect);
@@ -1238,7 +1221,7 @@ private bool _settingsHover;
             else
             {
                 Bounds = _normalBounds;
-                MinimumSize = new Size(Metrics.P(520), Metrics.P(680));
+                MinimumSize = new Size(Metrics.P(560), Metrics.P(680));
                 ForceTopMost();
             }
         }
@@ -1255,7 +1238,7 @@ private bool _settingsHover;
         else
         {
             Bounds = _normalBounds;
-            MinimumSize = new Size(Metrics.P(520), Metrics.P(680));
+            MinimumSize = new Size(Metrics.P(560), Metrics.P(680));
             ForceTopMost();
         }
     }
@@ -1375,11 +1358,11 @@ private bool _settingsHover;
             _setVignette.Location = new Point(Metrics.P(36), Metrics.P(322));
             _setPreOpenChat.Width = _setTopMost.Width = _setHotkeys.Width = width - Metrics.P(72);
             _setSmooth.Width = _setTransitions.Width = _setVignette.Width = width - Metrics.P(72);
-            _setDelay.Location = new Point(width - Metrics.P(36) - _setDelay.Width, Metrics.P(396));
-            _setTestBox.Location = new Point(Metrics.P(36), Metrics.P(584));
-            _setTestBox.Width = Math.Max(Metrics.P(160), width - Metrics.P(72));
-            testButton.Location = new Point(Metrics.P(36), Metrics.P(618));
-            _setStatus.Location = new Point(Metrics.P(36), Metrics.P(654));
+            _setDelay.Location = new Point(width - Metrics.P(36) - _setDelay.Width, Metrics.P(384));
+            _setTestBox.Location = new Point(Metrics.P(36), Metrics.P(470));
+            _setTestBox.Width = Math.Max(Metrics.P(160), width - Metrics.P(160));
+            testButton.Location = new Point(Metrics.P(36), Metrics.P(508));
+            _setStatus.Location = new Point(Metrics.P(36), Metrics.P(548));
             reset.Location = new Point(Metrics.P(36), height - Metrics.P(40));
             save.Location = new Point(width - Metrics.P(36) - save.Width, height - Metrics.P(40));
             _settingsPanel.Invalidate();
@@ -1448,7 +1431,7 @@ private bool _settingsHover;
         DrawSection(g, "ЗАДЕРЖКА ПЕРЕД ENTER, МС", "遅延", _setDelay.Top - Metrics.P(22));
         DrawSection(g, "ПРОВЕРКА ВВОДА", "記録", _setTestBox.Top - Metrics.P(24));
 
-        int inputTop = _setStatus.Top + Metrics.P(38);
+        int inputTop = _setStatus.Top + Metrics.P(30);
         DrawSection(g, "ВВОД", "入力", inputTop);
 
         using (var rule = new Pen(Theme.Line))
