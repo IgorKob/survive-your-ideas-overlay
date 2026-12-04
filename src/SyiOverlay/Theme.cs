@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -109,41 +110,42 @@ internal static class Theme
         return bmp;
     }
 
-    private static readonly Dictionary<int, Bitmap> VignetteCache = new();
-
     /// <summary>Мягкая виньетка: прозрачный центр, затемнённые углы.</summary>
     public static void DrawVignette(Graphics g, Rectangle rect, int alpha)
     {
         if (rect.Width <= 2 || rect.Height <= 2 || alpha <= 0) return;
 
-        if (!VignetteCache.TryGetValue(alpha, out Bitmap? vignette))
-        {
-            const int size = 256;
-            vignette = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            using Graphics vg = Graphics.FromImage(vignette);
-            vg.Clear(Color.Transparent);
-
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = (x - size / 2f) / (size / 2f);
-                    float dy = (y - size / 2f) / (size / 2f);
-                    float radius = (float)Math.Sqrt(dx * dx + dy * dy) / 1.4142f;
-                    float strength = Math.Clamp((radius - 0.2f) / 0.8f, 0f, 1f);
-                    int a = (int)(alpha * strength * (0.35f + 0.65f * strength));
-                    if (a <= 0) continue;
-                    vignette.SetPixel(x, y, Color.FromArgb(a, 0, 0, 0));
-                }
-            }
-
-            VignetteCache[alpha] = vignette;
-        }
-
-        var state = g.InterpolationMode;
+        Bitmap vignette = BuildVignette(alpha);
+        var previous = g.InterpolationMode;
         g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
         g.DrawImage(vignette, rect);
-        g.InterpolationMode = state;
+        g.InterpolationMode = previous;
+    }
+
+    private static readonly Dictionary<int, Bitmap> VignetteCache = new();
+
+    private static Bitmap BuildVignette(int alpha)
+    {
+        if (VignetteCache.TryGetValue(alpha, out Bitmap? cached)) return cached;
+
+        const int size = 192;
+        var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = (x - size / 2f) / (size / 2f);
+                float dy = (y - size / 2f) / (size / 2f);
+                float radius = (float)Math.Sqrt(dx * dx + dy * dy) / 1.4142f;
+                float strength = Math.Clamp((radius - 0.18f) / 0.82f, 0f, 1f);
+                int a = (int)(alpha * strength * (0.35f + 0.65f * strength));
+                if (a <= 0) continue;
+                bmp.SetPixel(x, y, Color.FromArgb(a, 0, 0, 0));
+            }
+        }
+
+        VignetteCache[alpha] = bmp;
+        return bmp;
     }
     /// <summary>Светлая карточка со срезанными углами и тёмной обводкой.</summary>
     public static GraphicsPath CardPath(Rectangle rect, int cut)

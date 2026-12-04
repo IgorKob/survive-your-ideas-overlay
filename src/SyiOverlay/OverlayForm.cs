@@ -36,6 +36,18 @@ internal sealed class OverlayForm : Form
 
 
     private bool _sending;
+    private readonly System.Windows.Forms.Timer _fxTimer = new() { Interval = 16 };
+    private double _fxHighlight;      // 0..1 — подсветка только что отправленного слова
+    private int _fxHighlightIndex;
+    private double _fxFlash;          // 0..1 — вспышка при смене режима
+    private double _fxPress;          // 0..1 — нажатие на кнопку ENTER
+    private bool _compactAnimating;
+    private Point _compactFromLocation;
+    private Size _compactFromSize;
+    private Point _compactToLocation;
+    private Size _compactToSize;
+    private double _compactProgress = 1;
+    private bool _animSmooth;
 private bool _settingsHover;
     private IntPtr _mouseHook;
     private Native.LowLevelMouseProc? _mouseProc;
@@ -236,6 +248,7 @@ private bool _settingsHover;
         _footer = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Shell };
         _footer.Paint += Footer_Paint;
         _footer.MouseUp += Footer_MouseUp;
+        _footer.MouseDown += Footer_MouseDown;
         _footer.MouseMove += Footer_MouseMove;
         _footer.MouseLeave += (_, _) => ClearHover(ref _footerHover, _footer);
         _footer.Cursor = Cursors.Hand;
@@ -246,6 +259,9 @@ private bool _settingsHover;
 
         BuildCompactPanel();
         BuildSettingsPanel();
+
+        _fxTimer.Tick += (_, _) => FxTick();
+        _fxTimer.Start();
 
         _targetTimer.Interval = 150;
         _targetTimer.Tick += (_, _) => TrackTarget();
@@ -511,9 +527,16 @@ private bool _settingsHover;
             new Point(Metrics.P(16), Metrics.P(28))
         };
 
-        using (var fill = new SolidBrush(_footerHover == 0 ? Theme.RedBright : Theme.Red))
+        Color enterColor = _footerHover == 0 ? Theme.RedBright : Theme.Red;
+        using (var fill = new SolidBrush(enterColor))
         {
             g.FillPolygon(fill, enter);
+        }
+
+        if (_fxPress > 0)
+        {
+            using var pressed = new SolidBrush(Color.FromArgb((int)(110 * _fxPress), 255, 255, 255));
+            g.FillPolygon(pressed, enter);
         }
 
         TextRenderer.DrawText(g, "ENTER", Theme.SmallBold,
@@ -556,7 +579,7 @@ private bool _settingsHover;
             TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
         DrawCaution(g, new Point(0, _footer.Height - 10));
-        if (_settings.Vignette) Theme.DrawVignette(g, ClientRectangle, 150);
+        DrawVignetteIfNeeded(g, ClientRectangle, 150);
     }
 
     private static void DrawCaution(Graphics g, Point origin)
@@ -583,6 +606,15 @@ private bool _settingsHover;
 
         if (hover == _footerHover) return;
         _footerHover = hover;
+        _footer.Invalidate();
+    }
+
+    private void Footer_MouseDown(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+        if (!EnterRect.Contains(e.Location) && !SlashRect.Contains(e.Location) && !GearRect.Contains(e.Location)) return;
+
+        _fxPress = AnimationsOn ? 1 : 0;
         _footer.Invalidate();
     }
 
@@ -719,6 +751,7 @@ private bool _settingsHover;
             g.FillRectangle(accent, bounds.Left, bounds.Top, Metrics.P(3), bounds.Height);
         }
 
+
         TextRenderer.DrawText(g, entry.Word, Theme.WordFont,
             new Rectangle(bounds.Left + Metrics.P(12), bounds.Top + Metrics.P(4), bounds.Width - Metrics.P(70), Metrics.P(22)),
             Theme.Ink, TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
@@ -741,11 +774,18 @@ private bool _settingsHover;
             g.FillRectangle(brush, bounds);
         }
 
+        if (_fxHighlight > 0 && index == _fxHighlightIndex)
+        {
+            using var glow = new SolidBrush(Color.FromArgb((int)(85 * _fxHighlight), Theme.Red));
+            g.FillRectangle(glow, bounds);
+        }
+
         if (selected)
         {
             using var accent = new SolidBrush(Theme.Red);
             g.FillRectangle(accent, bounds.Left, bounds.Top, Metrics.P(3), bounds.Height);
         }
+
 
         int left = bounds.Left + (withNumber ? Metrics.P(46) : Metrics.P(12));
         int right = bounds.Right - Metrics.P(12);
@@ -855,6 +895,16 @@ private bool _settingsHover;
             }
 
             SetStatus(pasted ? $"→ {entry.Word} · {_lastTargetName}" : "буфер занят другой программой", !pasted);
+
+            if (pasted && AnimationsOn)
+            {
+                _fxHighlightIndex = _list.Items.ToList().FindIndex(w => w.Word == entry.Word);
+                _fxHighlight = _fxHighlightIndex >= 0 ? 1 : 0;
+                _fxPress = 1;
+                _fxTimer.Interval = 16;
+                _list.Invalidate();
+                _footer.Invalidate();
+            }
         }
         catch (Exception ex)
         {
@@ -1116,6 +1166,7 @@ private bool _settingsHover;
         if (_compact == on || _compactPanel == null) return;
 
         _compact = on;
+        _fxFlash = AnimationsOn ? 1 : 0;
 
         if (on)
         {
@@ -1126,10 +1177,10 @@ private bool _settingsHover;
             MinimumSize = Size.Empty;
 
             var work = Screen.FromControl(this).WorkingArea;
-            Width = Metrics.P(470);
-            Height = Metrics.P(84);
-            Location = new Point(
-                work.Left + Math.Max(0, (work.Width - Width) / 2),
+            int w = Metrics.P(470);
+            int h = Metrics.P(84);
+            var target = new Point(
+                work.Left + Math.Max(0, (work.Width - w) / 2),
                 work.Top + Math.Max(0, work.Height / 4));
 
             LayoutCompact();
@@ -1139,6 +1190,15 @@ private bool _settingsHover;
             RaiseOverlay();
             Activate();
             _compactSearch.Focus();
+
+            if (AnimationsOn)
+            {
+                StartCompactAnimation(target, new Size(w, h));
+            }
+            else
+            {
+                Bounds = new Rectangle(target, new Size(w, h));
+            }
         }
         else
         {
@@ -1148,13 +1208,37 @@ private bool _settingsHover;
 
             _compactPanel.Visible = false;
             ShowMain();
-            Bounds = _normalBounds;
-            MinimumSize = new Size(Metrics.P(520), Metrics.P(680));
             ForceTopMost();
-            RaiseOverlay();
+
+            if (AnimationsOn)
+            {
+                StartCompactAnimation(_normalBounds.Location, _normalBounds.Size);
+            }
+            else
+            {
+                Bounds = _normalBounds;
+                MinimumSize = new Size(Metrics.P(520), Metrics.P(680));
+                RaiseOverlay();
+            }
         }
     }
 
+    private void FinishCompactAnimation()
+    {
+        if (_compact)
+        {
+            Bounds = new Rectangle(_compactToLocation, _compactToSize);
+            LayoutCompact();
+            _compactPanel.Invalidate();
+        }
+        else
+        {
+            Bounds = _normalBounds;
+            MinimumSize = new Size(Metrics.P(520), Metrics.P(680));
+            RaiseOverlay();
+            RepaintAll();
+        }
+    }
     private void HideMain()
     {
         foreach (Control control in Controls)
@@ -1263,21 +1347,21 @@ private bool _settingsHover;
             int width = _settingsPanel.ClientSize.Width;
             int height = _settingsPanel.ClientSize.Height;
             _settingsBack.Location = new Point(width - _settingsBack.Width - Metrics.P(36), Metrics.P(34));
-            _setPreOpenChat.Location = new Point(Metrics.P(36), Metrics.P(158));
-            _setTopMost.Location = new Point(Metrics.P(36), Metrics.P(190));
-            _setHotkeys.Location = new Point(Metrics.P(36), Metrics.P(222));
+            _setPreOpenChat.Location = new Point(Metrics.P(36), Metrics.P(152));
+            _setTopMost.Location = new Point(Metrics.P(36), Metrics.P(186));
+            _setHotkeys.Location = new Point(Metrics.P(36), Metrics.P(220));
             _setSmooth.Location = new Point(Metrics.P(36), Metrics.P(254));
-            _setTransitions.Location = new Point(Metrics.P(36), Metrics.P(286));
-            _setVignette.Location = new Point(Metrics.P(36), Metrics.P(318));
+            _setTransitions.Location = new Point(Metrics.P(36), Metrics.P(288));
+            _setVignette.Location = new Point(Metrics.P(36), Metrics.P(322));
             _setPreOpenChat.Width = _setTopMost.Width = _setHotkeys.Width = width - Metrics.P(72);
             _setSmooth.Width = _setTransitions.Width = _setVignette.Width = width - Metrics.P(72);
-            _setDelay.Location = new Point(width - Metrics.P(36) - _setDelay.Width, Metrics.P(358));
-            _setTestBox.Location = new Point(Metrics.P(36), Metrics.P(550));
+            _setDelay.Location = new Point(width - Metrics.P(36) - _setDelay.Width, Metrics.P(396));
+            _setTestBox.Location = new Point(Metrics.P(36), Metrics.P(584));
             _setTestBox.Width = Math.Max(Metrics.P(160), width - Metrics.P(72));
-            testButton.Location = new Point(Metrics.P(36), Metrics.P(586));
-            _setStatus.Location = new Point(Metrics.P(36), Metrics.P(628));
-            reset.Location = new Point(Metrics.P(36), height - Metrics.P(60));
-            save.Location = new Point(width - Metrics.P(36) - save.Width, height - Metrics.P(60));
+            testButton.Location = new Point(Metrics.P(36), Metrics.P(618));
+            _setStatus.Location = new Point(Metrics.P(36), Metrics.P(654));
+            reset.Location = new Point(Metrics.P(36), height - Metrics.P(40));
+            save.Location = new Point(width - Metrics.P(36) - save.Width, height - Metrics.P(40));
             _settingsPanel.Invalidate();
         };
 
@@ -1325,7 +1409,7 @@ private bool _settingsHover;
             g.DrawLine(accent, card.Right - Metrics.P(3), card.Top + 1, card.Right - Metrics.P(3), card.Top + Metrics.P(9));
         }
 
-        if (_settings.Vignette) Theme.DrawVignette(g, ClientRectangle, 105);
+        DrawVignetteIfNeeded(g, ClientRectangle, 105);
 
         Theme.DrawSpaced(g, "EVA-00 // SETTINGS", Theme.SmallBold, Theme.Red, Metrics.P(36), Metrics.P(32), 2f);
 
@@ -1355,7 +1439,7 @@ private bool _settingsHover;
         TextRenderer.DrawText(g,
             "Текст попадает в игру вставкой через буфер обмена (Ctrl+V). Roblox не принимает эмуляцию клавиатуры, поэтому работает только вставка.",
             Theme.SmallFont,
-            new Rectangle(Metrics.P(36), inputTop + Metrics.P(30), Math.Max(Metrics.P(160), width - Metrics.P(80)), Metrics.P(64)),
+            new Rectangle(Metrics.P(36), inputTop + Metrics.P(28), Math.Max(Metrics.P(160), width - Metrics.P(80)), Metrics.P(56)),
             Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
 
         Ornaments.DrawRotatedSpaced(g, "設定 ・ SYSTEM CONFIG", Theme.JapanSmall, Color.FromArgb(120, Theme.Faint),
@@ -1443,10 +1527,91 @@ private bool _settingsHover;
 
     // ================= прочее =================
 
+    private bool AnimationsOn => _settings.Transitions;
+
+    private void FxTick()
+    {
+        bool dirty = false;
+
+        if (_fxHighlight > 0)
+        {
+            _fxHighlight = Math.Max(0, _fxHighlight - 0.035);
+            if (_list != null) _list.Invalidate();
+            dirty = true;
+        }
+
+        if (_fxPress > 0)
+        {
+            _fxPress = Math.Max(0, _fxPress - 0.08);
+            _footer.Invalidate();
+            dirty = true;
+        }
+
+        if (_fxFlash > 0)
+        {
+            _fxFlash = Math.Max(0, _fxFlash - 0.05);
+            if (!_compact) _header.Invalidate();
+            dirty = true;
+        }
+
+        if (_compactAnimating)
+        {
+            _compactProgress = Math.Min(1, _compactProgress + 0.12);
+            double eased = 1 - Math.Pow(1 - _compactProgress, 3);
+            int x = (int)(_compactFromLocation.X + (_compactToLocation.X - _compactFromLocation.X) * eased);
+            int y = (int)(_compactFromLocation.Y + (_compactToLocation.Y - _compactFromLocation.Y) * eased);
+            int w = (int)(_compactFromSize.Width + (_compactToSize.Width - _compactFromSize.Width) * eased);
+            int h = (int)(_compactFromSize.Height + (_compactToSize.Height - _compactFromSize.Height) * eased);
+            Bounds = new Rectangle(x, y, Math.Max(Metrics.P(200), w), Math.Max(Metrics.P(80), h));
+            dirty = true;
+
+            if (_compactProgress >= 1)
+            {
+                _compactAnimating = false;
+                FinishCompactAnimation();
+            }
+        }
+
+        if (!dirty && !AnimationsOn) _fxTimer.Interval = 60;
+        else _fxTimer.Interval = 16;
+    }
+
+    private void StartCompactAnimation(Point toLocation, Size toSize)
+    {
+        _compactFromLocation = Location;
+        _compactFromSize = Size;
+        _compactToLocation = toLocation;
+        _compactToSize = toSize;
+        _compactProgress = 0;
+        _compactAnimating = true;
+        _fxTimer.Interval = 16;
+    }
+
+    private void DrawVignetteIfNeeded(Graphics g, Rectangle rect, int alpha)
+    {
+        if (!_settings.Vignette) return;
+        Theme.DrawVignette(g, rect, alpha);
+    }
+
     private void ApplyAnimationSettings()
     {
         if (_list != null) _list.Smooth = _settings.SmoothScroll;
+        RepaintAll();
+    }
+
+    private void RepaintAll()
+    {
+        foreach (Control control in Controls) control.Invalidate(true);
+        _header.Invalidate();
+        _footer.Invalidate();
+        _sidebar.Invalidate();
+        _listCard.Invalidate();
+        _searchPanel.Invalidate();
+        _list.Invalidate();
+        _settingsPanel.Invalidate();
+        _compactPanel.Invalidate();
         Invalidate(true);
+        Update();
     }
 
     private void SaveSettings() => _settings.Save(_settingsPath);
