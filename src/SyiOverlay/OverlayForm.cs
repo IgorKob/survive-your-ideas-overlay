@@ -25,7 +25,10 @@ internal sealed class OverlayForm : Form
 
     private readonly Panel _header;
     private readonly CategoryList _sidebar;
-    private readonly CardHost _listCard;
+    private readonly BufferedPanel _listCard;
+    private BufferedPanel _hero = null!;
+    private Button _heroInsert = null!;
+    private Button _heroFav = null!;
     private readonly Panel _searchPanel;
     private readonly TextBox _search;
     private Label _searchHint = null!;
@@ -135,11 +138,11 @@ private bool _settingsHover;
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Metrics.P(196)));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Metrics.P(240)));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(230)));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(56)));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(44)));
+        root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(24)));
 
         _header = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Shell };
         _header.Paint += Header_Paint;
@@ -149,14 +152,14 @@ private bool _settingsHover;
         root.Controls.Add(_header, 0, 0);
         root.SetColumnSpan(_header, 2);
 
-        var sideHost = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Shell, Padding = new Padding(Metrics.P(14), Metrics.P(6), Metrics.P(6), Metrics.P(10)) };
+        var sideHost = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Void, Padding = new Padding(Metrics.P(16), Metrics.P(8), Metrics.P(8), Metrics.P(8)) };
         _sidebar = new CategoryList { Dock = DockStyle.Fill };
         _sidebar.SelectionChanged += (_, _) => OnCategoryChanged();
         sideHost.Controls.Add(_sidebar);
         root.Controls.Add(sideHost, 0, 1);
 
-        var listHost = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Shell, Padding = new Padding(Metrics.P(6), Metrics.P(6), Metrics.P(14), Metrics.P(10)) };
-        _listCard = new CardHost { Dock = DockStyle.Fill };
+        var listHost = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Void, Padding = new Padding(0) };
+        _listCard = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Panel };
         listHost.Controls.Add(_listCard);
         root.Controls.Add(listHost, 1, 1);
 
@@ -165,23 +168,26 @@ private bool _settingsHover;
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             RowCount = 2,
-            BackColor = Theme.Card,
+            BackColor = Theme.Panel,
             Margin = Padding.Empty,
             Padding = Padding.Empty
         };
-        inner.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(58)));
+        inner.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(56)));
         inner.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        inner.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(150)));
 
-        _searchPanel = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Card };
+        _searchPanel = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Panel };
         _searchPanel.Paint += Search_Paint;
         _searchPanel.Resize += (_, _) => LayoutSearch();
 
         _search = new TextBox
         {
             BorderStyle = BorderStyle.None,
-            BackColor = Theme.Card,
+            BackColor = Theme.Panel,
             ForeColor = Theme.Ink,
-            Font = new Font("Segoe UI", 10.5f),
+            Font = new Font("Segoe UI", 14f),
+            PlaceholderText = "Слово или описание",
+            TextAlign = HorizontalAlignment.Left,
             TabStop = false
         };
         _search.TextChanged += (_, _) =>
@@ -196,16 +202,17 @@ private bool _settingsHover;
 
         _searchHint = new Label
         {
-            Text = "слово или описание…",
+            Text = "Слово или описание",
             AutoSize = false,
-            BackColor = Theme.Card,
-            ForeColor = Theme.Faint,
-            Font = new Font("Segoe UI", 10.5f),
+            BackColor = Theme.Panel,
+            ForeColor = Theme.Ink2,
+            Font = new Font("Segoe UI", 14f),
             TextAlign = ContentAlignment.MiddleLeft,
+            Visible = false,
             Cursor = Cursors.IBeam
         };
         _searchHint.MouseDown += (_, _) => _search.Focus();
-        _searchPanel.Controls.Add(_searchHint);
+        _searchHint.Visible = false;
         _searchHint.BringToFront();
 
         inner.Controls.Add(_searchPanel, 0, 0);
@@ -232,6 +239,47 @@ private bool _settingsHover;
             if (inner.Padding == desired) return;
             inner.Padding = desired;
         };
+        _hero = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Panel };
+        _hero.Paint += Hero_Paint;
+        inner.Controls.Add(_hero, 0, 2);
+
+        _heroInsert = new Button
+        {
+            Text = "Вставить  Enter",
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Theme.Signal,
+            ForeColor = Theme.Void,
+            Font = Theme.SmallBold,
+            Cursor = Cursors.Hand,
+            Size = new Size(Metrics.P(150), Metrics.P(40))
+        };
+        _heroInsert.FlatAppearance.BorderSize = 0;
+        _heroInsert.Click += (_, _) => { if (CurrentEntry() is WordEntry e) _ = SendWordAsync(e); };
+
+        _heroFav = new Button
+        {
+            Text = "Избранное  F1",
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Theme.Panel,
+            ForeColor = Theme.Ink,
+            Font = Theme.SmallBold,
+            Cursor = Cursors.Hand,
+            Size = new Size(Metrics.P(140), Metrics.P(40))
+        };
+        _heroFav.FlatAppearance.BorderSize = 1;
+        _heroFav.FlatAppearance.BorderColor = Theme.Line;
+        _heroFav.Click += (_, _) => { if (CurrentEntry() is WordEntry e) ToggleFavorite(e); };
+
+        _hero.Controls.Add(_heroInsert);
+        _hero.Controls.Add(_heroFav);
+        _hero.Resize += (_, _) =>
+        {
+            _heroInsert.Location = new Point(_hero.Width - _heroInsert.Width - Metrics.P(16), _hero.Height - _heroInsert.Height - Metrics.P(14));
+            _heroFav.Location = new Point(_heroInsert.Left - _heroFav.Width - Metrics.P(8), _heroInsert.Top);
+        };
+
+        _list.SelectionChanged += (_, _) => UpdateHero();
+
         _listCard.Controls.Add(inner);
 
         _emptyLabel = new Label
@@ -305,9 +353,9 @@ private bool _settingsHover;
     private Rectangle MinButtonRect => new(Width - Metrics.P(54), Metrics.P(8), Metrics.P(20), Metrics.P(20));
     private Rectangle CloseButtonRect => new(Width - Metrics.P(30), Metrics.P(8), Metrics.P(20), Metrics.P(20));
 
-    private Rectangle EnterRect => new(Metrics.P(16), Metrics.P(8), Metrics.P(100), Metrics.P(22));
-    private Rectangle SlashRect => new(Metrics.P(126), Metrics.P(8), Metrics.P(22), Metrics.P(24));
-    private Rectangle GearRect => new(Metrics.P(156), Metrics.P(8), Metrics.P(22), Metrics.P(24));
+    private Rectangle EnterRect => new(-Metrics.P(10), -Metrics.P(10), Metrics.P(2), Metrics.P(2));
+    private Rectangle SlashRect => new(-Metrics.P(10), -Metrics.P(10), Metrics.P(2), Metrics.P(2));
+    private Rectangle GearRect => new(-Metrics.P(10), -Metrics.P(10), Metrics.P(2), Metrics.P(2));
 
     // ================= шапка =================
 
@@ -315,46 +363,25 @@ private bool _settingsHover;
     {
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Theme.Void);
 
-        using (var bg = new LinearGradientBrush(_header.ClientRectangle, Theme.Shell, Theme.Shell2, LinearGradientMode.Vertical))
-        {
-            g.FillRectangle(bg, _header.ClientRectangle);
-        }
+        TextRenderer.DrawText(g, "EVA-INDEX", Theme.Section, new Point(Metrics.P(16), Metrics.P(14)),
+            Theme.Ink, TextFormatFlags.NoPrefix);
+        int w = TextRenderer.MeasureText(g, "EVA-INDEX", Theme.Section).Width;
+        TextRenderer.DrawText(g, $"{_all.Count} слов", Theme.SmallFont,
+            new Point(Metrics.P(16) + w + Metrics.P(14), Metrics.P(19)), Theme.Ink2, TextFormatFlags.NoPrefix);
 
-        DrawPortrait(g);
-        DrawEmblem(g);
-
-        // ГРУППА 1 — бренд (кикер)
-        Theme.DrawSpaced(g, "EVANGELION", Theme.SmallBold, Theme.RedBright, Metrics.P(80), Metrics.P(20), 2.2f);
-        int brand = Theme.MeasureSpaced(g, "EVANGELION", Theme.SmallBold, 2.2f);
-        Theme.DrawSpaced(g, "WORD INDEX", Theme.SmallFont, Theme.ShellMuted, Metrics.P(80) + brand + Metrics.P(10), Metrics.P(20), 1.4f);
-
-        // ГРУППА 2 — название
-        TextRenderer.DrawText(g, "SURVIVE", Theme.Display, new Point(Metrics.P(77), Metrics.P(36)),
-            Theme.White, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-        TextRenderer.DrawText(g, "YOUR IDEAS", Theme.Display, new Point(Metrics.P(77), Metrics.P(70)),
-            Theme.White, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
-
-        // разделитель между названием и мета-строкой
-        using (var rule = new SolidBrush(Theme.Red))
-        {
-            g.FillRectangle(rule, Metrics.P(80), Metrics.P(118), Metrics.P(48), Metrics.P(2));
-        }
-
-        // ГРУППА 3 — мета: словарь + подсказки одной строкой
-        TextRenderer.DrawText(g, $"{_all.Count} слов", Theme.SmallBold,
-            new Point(Metrics.P(80), Metrics.P(128)), Theme.White, TextFormatFlags.NoPrefix);
-
-        Theme.DrawSpaced(g, "·  F8 скрыть  ·  F9 компакт  ·  F1–F4 избранное", Theme.SmallFont, Theme.ShellMuted,
-            Metrics.P(140), Metrics.P(129), 0.6f);
-
-        // девиз — отдельно, внизу слева, мелко и тихо
-        TextRenderer.DrawText(g, "GOD'S IN HIS HEAVEN, ALL'S RIGHT WITH THE WORLD.", Theme.Tiny,
-            new Point(Metrics.P(80), Metrics.P(170)), Color.FromArgb(140, Theme.ShellMuted), TextFormatFlags.NoPrefix);
+        const string keys = "F8 скрыть · F9 компакт · F1–F4 избранное";
+        int keysWidth = TextRenderer.MeasureText(g, keys, Theme.SmallFont).Width;
+        TextRenderer.DrawText(g, keys, Theme.SmallFont,
+            new Point(Width - keysWidth - Metrics.P(120), Metrics.P(19)), Theme.Ink2, TextFormatFlags.NoPrefix);
 
         DrawWindowButton(g, CompactButtonRect, "▭", _headerHover == 2);
         DrawWindowButton(g, MinButtonRect, "—", _headerHover == 1);
         DrawWindowButton(g, CloseButtonRect, "✕", _headerHover == 0);
+
+        using var bottom = new Pen(Theme.Line);
+        g.DrawLine(bottom, 0, Height - 1, Width, Height - 1);
     }
     private void DrawEmblem(Graphics g)
     {
@@ -433,27 +460,19 @@ private bool _settingsHover;
     private void Search_Paint(object? sender, PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        g.Clear(Theme.Card);
+        g.Clear(Theme.Panel);
 
-        Ornaments.DrawIcon(g, IconKind.Search,
-            new Rectangle(Metrics.P(4), Metrics.P(18), Metrics.P(16), Metrics.P(16)), Theme.Red, 1.4f);
-        TextRenderer.DrawText(g, "ПОИСК", Theme.SmallBold, new Point(Metrics.P(26), Metrics.P(20)), Theme.Red,
-            TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-
-        int y = _searchPanel.Height - Metrics.P(8);
-        using var pen = new Pen(Theme.Line);
-        g.DrawLine(pen, 0, y, _searchPanel.Width, y);
-
-        using var red = new SolidBrush(Theme.Red);
-        g.FillRectangle(red, 0, y - Metrics.P(1), Metrics.P(10), Metrics.P(2));
-
-        using var tick = new Pen(Theme.LineSoft);
-        for (int x = Metrics.P(110); x < _searchPanel.Width; x += Metrics.P(22))
+        using (var pen = new Pen(Theme.Line))
         {
-            g.DrawLine(tick, x, y - Metrics.P(3), x, y);
+            g.DrawLine(pen, 0, _searchPanel.Height - 1, _searchPanel.Width, _searchPanel.Height - 1);
         }
-    }
 
+
+        const string hint = "Esc — очистить";
+        int hintWidth = TextRenderer.MeasureText(g, hint, Theme.SmallFont).Width;
+        TextRenderer.DrawText(g, hint, Theme.SmallFont,
+            new Point(_searchPanel.Width - hintWidth - Metrics.P(16), Metrics.P(20)), Theme.Ink2, TextFormatFlags.NoPrefix);
+    }
     private void LayoutSearch()
     {
         _search.Left = Metrics.P(110);
@@ -485,7 +504,7 @@ private bool _settingsHover;
     private void UpdateSearchHint()
     {
         if (_searchHint == null) return;
-        _searchHint.Visible = _search.Text.Length == 0 && !_search.Focused;
+        _searchHint.Visible = false;
     }
 
     // ================= подвал =================
@@ -493,80 +512,23 @@ private bool _settingsHover;
     private void Footer_Paint(object? sender, PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        using (var bg = new LinearGradientBrush(_footer.ClientRectangle, Theme.Shell2, Theme.Shell, LinearGradientMode.Vertical))
+        g.Clear(Theme.Void);
+
+        using (var pen = new Pen(Theme.Line))
         {
-            g.FillRectangle(bg, ClientRectangle);
+            g.DrawLine(pen, 0, 0, _footer.Width, 0);
         }
 
-        using (var line = new Pen(Theme.ShellLine))
-        {
-            g.DrawLine(line, 0, 0, _footer.Width, 0);
-        }
+        Theme.DrawSpaced(g, "Enter вставить · ↑↓ выбрать · Esc очистить · ? шпаргалка",
+            Theme.SmallFont, Theme.Ink2, Metrics.P(16), Metrics.P(5), 0.3f);
 
-        var enter = new[]
-        {
-            new Point(Metrics.P(16), Metrics.P(8)),
-            new Point(Metrics.P(106), Metrics.P(8)),
-            new Point(Metrics.P(116), Metrics.P(18)),
-            new Point(Metrics.P(106), Metrics.P(28)),
-            new Point(Metrics.P(16), Metrics.P(28))
-        };
+        if (string.IsNullOrEmpty(_statusText)) return;
 
-        Color enterColor = _footerHover == 0 ? Theme.RedBright : Theme.Red;
-        using (var fill = new SolidBrush(enterColor))
-        {
-            g.FillPolygon(fill, enter);
-        }
-
-        if (_fxPress > 0)
-        {
-            using var pressed = new SolidBrush(Color.FromArgb((int)(110 * _fxPress), 255, 255, 255));
-            g.FillPolygon(pressed, enter);
-        }
-
-        TextRenderer.DrawText(g, "ENTER", Theme.SmallBold,
-            new Rectangle(Metrics.P(26), Metrics.P(8), Metrics.P(58), Metrics.P(20)), Theme.White,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
-
-        using (var chevron = new Pen(Theme.White, 1.3f))
-        {
-            g.DrawLines(chevron, new[]
-            {
-                new Point(Metrics.P(88), Metrics.P(13)),
-                new Point(Metrics.P(94), Metrics.P(18)),
-                new Point(Metrics.P(88), Metrics.P(23))
-            });
-        }
-
-        Ornaments.DrawIcon(g, IconKind.Slash,
-            new Rectangle(Metrics.P(128), Metrics.P(11), Metrics.P(16), Metrics.P(16)),
-            _footerHover == 1 ? Theme.RedBright : Theme.ShellMuted, 1.4f);
-
-        Ornaments.DrawIcon(g, IconKind.Gear,
-            new Rectangle(Metrics.P(158), Metrics.P(10), Metrics.P(16), Metrics.P(16)),
-            _footerHover == 2 ? Theme.RedBright : Theme.ShellMuted, 1.3f);
-
-        int centerX = _footer.Width / 2;
-        TextRenderer.DrawText(g, "また、会えるよ", Theme.Japan,
-            new Point(centerX - Metrics.P(62), Metrics.P(8)), Theme.White, TextFormatFlags.NoPrefix);
-        Theme.DrawSpaced(g, "SEE YOU AGAIN", Theme.SmallFont, Theme.ShellMuted,
-            centerX - Metrics.P(44), Metrics.P(24), 1.2f);
-
-        string status = string.IsNullOrEmpty(_statusText) ? "ЦЕЛЬ — НЕ НАЙДЕНА" : _statusText;
-        int statusWidth = Theme.MeasureSpaced(g, status, Theme.SmallFont, 1f);
-        Theme.DrawSpaced(g, status, Theme.SmallFont, _statusError ? Theme.RedBright : Theme.Ok,
-            _footer.Width - Metrics.P(16) - statusWidth, Metrics.P(9), 1f);
-
-        string count = _itemCount == _all.Count ? _all.Count.ToString() : $"{_itemCount}/{_all.Count}";
-        int countWidth = TextRenderer.MeasureText(g, count, Theme.Mono).Width;
-        TextRenderer.DrawText(g, count, Theme.Mono,
-            new Point(_footer.Width - Metrics.P(16) - countWidth, Metrics.P(24)), Theme.ShellMuted,
-            TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
-
-        DrawCaution(g, new Point(0, _footer.Height - 10));
-        DrawVignetteIfNeeded(g, ClientRectangle, 150);
+        int statusWidth = TextRenderer.MeasureText(g, _statusText, Theme.SmallFont).Width;
+        TextRenderer.DrawText(g, _statusText, Theme.SmallFont,
+            new Point(_footer.Width - statusWidth - Metrics.P(16), Metrics.P(5)),
+            _statusError ? Theme.Signal : Theme.Ok, TextFormatFlags.NoPrefix);
     }
-
     private static void DrawCaution(Graphics g, Point origin)
     {
         using var red = new SolidBrush(Theme.Red);
@@ -631,15 +593,15 @@ private bool _settingsHover;
     {
         var items = new List<CategoryList.Item>
         {
-            new() { Label = "ВСЕ", Count = _all.Count, Icon = IconKind.Grid },
-            new() { Label = "★", Favorites = true, Count = _settings.Favorites.Count, Icon = IconKind.Star }
+            new() { Label = "Все", Count = _all.Count, Icon = IconKind.Grid },
+            new() { Label = "Избранное", Favorites = true, Count = _settings.Favorites.Count, Icon = IconKind.Star }
         };
 
         foreach (string category in _all.Select(w => w.Category).Distinct())
         {
             items.Add(new CategoryList.Item
             {
-                Label = category.ToUpperInvariant(),
+                Label = char.ToUpperInvariant(category[0]) + category[1..].ToLowerInvariant(),
                 Key = category,
                 Icon = IconFor(category),
                 Count = _all.Count(w => w.Category == category)
@@ -764,85 +726,76 @@ private bool _settingsHover;
 
     private void DrawRow(Graphics g, Rectangle bounds, int index, WordEntry entry, bool selected, bool hover, bool withNumber)
     {
-        Color back = selected ? Theme.Selection : (hover ? Theme.Hover : Theme.Card);
+        Color back = selected ? Theme.Selection : (hover ? Theme.Hover : Theme.Panel);
         using (var brush = new SolidBrush(back))
         {
             g.FillRectangle(brush, bounds);
         }
 
+        if (selected)
+        {
+            using var accent = new SolidBrush(Theme.Signal);
+            g.FillRectangle(accent, bounds.Left, bounds.Top, Metrics.P(2), bounds.Height);
+        }
+
         if (_fxHighlight > 0 && index == _fxHighlightIndex)
         {
-            using var glow = new SolidBrush(Color.FromArgb((int)(85 * _fxHighlight), Theme.Red));
+            using var glow = new SolidBrush(Color.FromArgb((int)(60 * _fxHighlight), Theme.Signal));
             g.FillRectangle(glow, bounds);
         }
 
-        if (selected)
+        using (var separator = new Pen(Theme.Line))
         {
-            using var accent = new SolidBrush(Theme.Red);
-            g.FillRectangle(accent, bounds.Left, bounds.Top, Metrics.P(3), bounds.Height);
+            g.DrawLine(separator, bounds.Left + Metrics.P(16), bounds.Bottom - 1, bounds.Right - Metrics.P(16), bounds.Bottom - 1);
         }
 
-
-        int left = bounds.Left + (withNumber ? Metrics.P(46) : Metrics.P(12));
-        int right = bounds.Right - Metrics.P(12);
-        int top = bounds.Top + Metrics.P(7);
-        int wordHeight = (int)Math.Ceiling(Theme.WordFont.GetHeight());
-        int descHeight = (int)Math.Ceiling(Theme.DescFont.GetHeight());
-
-        using (var separator = new Pen(Color.FromArgb(150, Theme.LineSoft)))
-        {
-            g.DrawLine(separator, left, bounds.Bottom - 1, right, bounds.Bottom - 1);
-        }
+        int numberLeft = bounds.Left + Metrics.P(16);
+        int textLeft = bounds.Left + Metrics.P(52);
+        int right = bounds.Right - Metrics.P(16);
+        int top = bounds.Top + Metrics.P(8);
+        int wordHeight = Metrics.P(24);
 
         if (withNumber)
         {
             TextRenderer.DrawText(g, (index + 1).ToString("000"), Theme.Mono,
-                new Point(bounds.Left + Metrics.P(12), top + Metrics.P(1)),
-                selected ? Theme.Red : Theme.Faint, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+                new Point(numberLeft, top + Metrics.P(3)),
+                selected ? Theme.Signal : Theme.Ink2, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
         }
+
+        string category = entry.Category.ToUpperInvariant();
+        int categoryWidth = TextRenderer.MeasureText(g, category, Theme.SmallFont).Width;
+        TextRenderer.DrawText(g, category, Theme.SmallFont,
+            new Point(right - categoryWidth, top + Metrics.P(4)), Theme.Ink2, TextFormatFlags.NoPrefix);
 
         bool isFavorite = _settings.IsFavorite(entry.Word);
-        int favoriteIndex = isFavorite && _settings.FavoriteHotkeys ? _settings.Favorites.IndexOf(entry.Word) : -1;
-        bool hasBadge = favoriteIndex >= 0 && favoriteIndex < 4;
-
-        int reserve = Metrics.P(2);
-        if (isFavorite) reserve += Metrics.P(18);
-        if (hasBadge) reserve += Metrics.P(30);
-
-        var wordRect = new Rectangle(left, top, Math.Max(Metrics.P(10), right - left - reserve), wordHeight);
-        var descRect = new Rectangle(left, top + wordHeight, Math.Max(Metrics.P(10), right - left - Metrics.P(2)), descHeight);
-
-        TextRenderer.DrawText(g, entry.Word, Theme.WordFont, wordRect,
-            entry.IsMeta ? Theme.Blue : Theme.Ink,
-            TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-
-        TextRenderer.DrawText(g, entry.Description, Theme.DescFont, descRect, Theme.Muted,
-            TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-
-        int x = right;
         if (isFavorite)
         {
-            x -= Metrics.P(18);
             TextRenderer.DrawText(g, "★", Theme.StarFont,
-                new Rectangle(x, top, Metrics.P(16), wordHeight), Theme.Red, TextFormatFlags.Left);
+                new Rectangle(right - categoryWidth - Metrics.P(24), top, Metrics.P(16), wordHeight),
+                Theme.Signal, TextFormatFlags.NoPrefix);
         }
 
-        if (!hasBadge) return;
+        int textWidth = Math.Max(Metrics.P(60), right - textLeft - categoryWidth - (isFavorite ? Metrics.P(26) : 0) - Metrics.P(12));
 
-        x -= Metrics.P(30);
-        var badgeRect = new Rectangle(x, top + Metrics.P(1), Metrics.P(24), Metrics.P(15));
-        using (var pen = new Pen(Theme.Red))
+        string query = _search.Text.Trim();
+        int match = query.Length > 0 ? entry.Word.IndexOf(query, StringComparison.OrdinalIgnoreCase) : -1;
+        if (match >= 0)
         {
-            g.DrawRectangle(pen, badgeRect);
+            string before = entry.Word[..match];
+            int beforeWidth = TextRenderer.MeasureText(g, before, Theme.WordFont, Size.Empty, TextFormatFlags.NoPadding).Width;
+            int hitWidth = TextRenderer.MeasureText(g, entry.Word.Substring(match, query.Length), Theme.WordFont, Size.Empty, TextFormatFlags.NoPadding).Width;
+            using var brush = new SolidBrush(Color.FromArgb(48, Theme.Signal));
+            g.FillRectangle(brush, textLeft + beforeWidth - Metrics.P(2), top, hitWidth + Metrics.P(4), wordHeight - Metrics.P(4));
         }
 
-        TextRenderer.DrawText(g, "F" + (favoriteIndex + 1), Theme.Mono, badgeRect, Theme.Red,
-            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(g, entry.Word, Theme.WordFont,
+            new Rectangle(textLeft, top, textWidth, wordHeight), Theme.Ink,
+            TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+
+        TextRenderer.DrawText(g, entry.Description, Theme.DescFont,
+            new Rectangle(textLeft, top + Metrics.P(26), textWidth + categoryWidth, Metrics.P(20)),
+            Theme.Ink2, TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
     }
-
-
-
-
     private void ToggleFavorite(WordEntry entry)
     {
         _settings.ToggleFavorite(entry.Word);
@@ -1646,6 +1599,54 @@ private bool _settingsHover;
         _compactProgress = 0;
         _compactAnimating = true;
         _fxTimer.Interval = 16;
+    }
+
+    private WordEntry? CurrentEntry()
+    {
+        int index = _list.SelectedIndex;
+        return index >= 0 && index < _list.Items.Count ? _list.Items[index] : null;
+    }
+
+    private void UpdateHero()
+    {
+        if (_hero == null) return;
+        WordEntry? entry = CurrentEntry();
+        _heroInsert.Enabled = entry != null;
+        _heroFav.Enabled = entry != null;
+        _heroFav.Text = entry != null && _settings.IsFavorite(entry.Word) ? "В избранном  F1" : "Избранное  F1";
+        _hero.Invalidate();
+    }
+
+    private void Hero_Paint(object? sender, PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(Theme.Panel);
+
+        using (var pen = new Pen(Theme.Line))
+        {
+            g.DrawLine(pen, 0, 0, _hero.Width, 0);
+        }
+
+        WordEntry? entry = CurrentEntry();
+        if (entry == null)
+        {
+            TextRenderer.DrawText(g, "Выберите слово в списке", Theme.SmallFont,
+                new Point(Metrics.P(20), Metrics.P(20)), Theme.Ink2, TextFormatFlags.NoPrefix);
+            return;
+        }
+
+        TextRenderer.DrawText(g, entry.Word, Theme.Hero,
+            new Point(Metrics.P(20), Metrics.P(6)), Theme.Ink,
+            TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+
+        int textWidth = Math.Max(Metrics.P(120), _hero.Width - Metrics.P(40));
+
+        TextRenderer.DrawText(g, entry.Description, Theme.DescFont,
+            new Rectangle(Metrics.P(20), Metrics.P(50), textWidth, Metrics.P(24)),
+            Theme.Ink2, TextFormatFlags.NoPrefix);
+
+        Theme.DrawSpaced(g, entry.Category.ToUpperInvariant(), Theme.SmallFont, Theme.Ink2,
+            Metrics.P(20), Metrics.P(76), 1.2f);
     }
 
     private void DrawVignetteIfNeeded(Graphics g, Rectangle rect, int alpha)
