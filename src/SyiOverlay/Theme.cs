@@ -9,35 +9,30 @@ namespace SyiOverlay;
 internal static class Theme
 {
     // NERV-терминал: тёмный корпус, светлые карточки, красный акцент
-    // ПАЛИТРА РЕДИЗАЙНА (§4): пять токенов — весь набор
-    public static readonly Color Void = Color.FromArgb(10, 11, 16);       // #0A0B10 фон окна
-    public static readonly Color Panel = Color.FromArgb(20, 22, 31);      // #14161F поверхности
-    public static readonly Color Line = Color.FromArgb(43, 47, 61);       // #2B2F3D линии 1px
-    public static readonly Color Ink = Color.FromArgb(236, 232, 223);     // #ECE8DF основной текст
-    public static readonly Color Ink2 = Color.FromArgb(154, 160, 180);    // #9AA0B4 вторичный
-    public static readonly Color Signal = Color.FromArgb(255, 90, 31);    // #FF5A1F сигнальный
+    // токены из дизайн-ревью (§4)
+    public static readonly Color Shell = Color.FromArgb(11, 16, 32);      // bg-0
+    public static readonly Color Shell2 = Color.FromArgb(19, 26, 46);      // bg-1
+    public static readonly Color Surface = Color.FromArgb(27, 36, 68);     // surface
+    public static readonly Color Border = Color.FromArgb(42, 53, 88);      // border
+    public static readonly Color Card = Color.FromArgb(232, 236, 245);     // text-primary на bg-1
+    public static readonly Color Ok = Color.FromArgb(61, 220, 151);        // success
+    public static readonly Color Paper = Card;
+    public static readonly Color Bg = Shell;
+    public static readonly Color CardHeader = Color.FromArgb(198, 205, 222);
+    public static readonly Color Ink = Color.FromArgb(15, 23, 42);
+    public static readonly Color Muted = Color.FromArgb(74, 86, 118);      // ~5.2:1 на Card
+    public static readonly Color Faint = Color.FromArgb(96, 108, 138);     // ~4.6:1 на Card
+    public static readonly Color Line = Color.FromArgb(152, 162, 190);
+    public static readonly Color LineSoft = Color.FromArgb(185, 193, 212);
+    public static readonly Color Red = Color.FromArgb(224, 52, 68);        // accent NERV (#E0344F)
+    public static readonly Color RedBright = Color.FromArgb(240, 90, 104);
+    public static readonly Color White = Color.FromArgb(232, 236, 245);
+    public static readonly Color ShellMuted = Color.FromArgb(167, 176, 200); // ~7.5:1 на Shell
+    public static readonly Color ShellLine = Color.FromArgb(58, 76, 108);
+    public static readonly Color Blue = Color.FromArgb(71, 99, 155);
+    public static readonly Color Selection = Color.FromArgb(186, 193, 219);
+    public static readonly Color Hover = Color.FromArgb(230, 234, 243);
 
-    // совместимость со старыми именами
-    public static readonly Color Shell = Void;
-    public static readonly Color Shell2 = Panel;
-    public static readonly Color Surface = Panel;
-    public static readonly Color Border = Line;
-    public static readonly Color Card = Panel;
-    public static readonly Color Paper = Panel;
-    public static readonly Color Bg = Void;
-    public static readonly Color CardHeader = Panel;
-    public static readonly Color Muted = Ink2;
-    public static readonly Color Faint = Color.FromArgb(120, 126, 146);
-    public static readonly Color Red = Signal;
-    public static readonly Color RedBright = Color.FromArgb(255, 122, 70);
-    public static readonly Color White = Ink;
-    public static readonly Color ShellMuted = Ink2;
-    public static readonly Color ShellLine = Line;
-    public static readonly Color LineSoft = Color.FromArgb(58, 63, 80);
-    public static readonly Color Blue = Ink2;
-    public static readonly Color Ok = Color.FromArgb(87, 214, 149);
-    public static readonly Color Selection = Color.FromArgb(32, 35, 47);
-    public static readonly Color Hover = Color.FromArgb(26, 29, 40);
     private static Font MakeFont(string family, float size, FontStyle style)
     {
         try
@@ -59,20 +54,19 @@ internal static class Theme
     }
 
     // ЕДИНАЯ ШКАЛА (5 размеров): 28 / 15 / 11 / 9 / 7.5
-    public static readonly Font Display = MakeFont("Bahnschrift Condensed", 32f, FontStyle.Bold);   // 32 заголовок окна
-    public static readonly Font Hero = MakeFont("Bahnschrift Condensed", 30f, FontStyle.Bold);       // 64 слово в герое (примерно)
-    public static readonly Font Section = MakeFont("Segoe UI", 20f / 1.333f, FontStyle.Regular);     // 20 разделы
-    public static readonly Font WordFont = MakeFont("Segoe UI", 16f / 1.333f, FontStyle.Regular);    // 16 строка
-    public static readonly Font DescFont = MakeFont("Segoe UI", 14f / 1.333f, FontStyle.Regular);    // 14 описание
-    public static readonly Font SmallFont = MakeFont("Segoe UI", 12f / 1.333f, FontStyle.Regular);   // 12 подписи
-    public static readonly Font SmallBold = MakeFont("Segoe UI Semibold", 12f / 1.333f, FontStyle.Regular);
-    public static readonly Font UiFont = MakeFont("Segoe UI", 10f, FontStyle.Regular);
-    public static readonly Font Mono = MakeFont("Consolas", 12f / 1.333f, FontStyle.Regular);
+    public static readonly Font Display = MakeFont("Bahnschrift Condensed", 28f, FontStyle.Bold);
     public static readonly Font DisplaySmall = MakeFont("Bahnschrift Condensed", 15f, FontStyle.Bold);
+    public static readonly Font WordFont = MakeFont("Segoe UI Semibold", 11f, FontStyle.Regular);
+    public static readonly Font DescFont = MakeFont("Segoe UI", 9f, FontStyle.Regular);
+    public static readonly Font UiFont = MakeFont("Segoe UI", 9f, FontStyle.Regular);
+    public static readonly Font SmallFont = MakeFont("Segoe UI", 9f, FontStyle.Regular);
+    public static readonly Font SmallBold = MakeFont("Segoe UI", 9f, FontStyle.Bold);
+    public static readonly Font Mono = MakeFont("Consolas", 9f, FontStyle.Regular);
     public static readonly Font StarFont = MakeFont("Segoe UI", 10f, FontStyle.Regular);
     public static readonly Font Japan = MakeFont("Yu Gothic UI", 9f, FontStyle.Regular);
     public static readonly Font JapanSmall = MakeFont("Yu Gothic UI", 8f, FontStyle.Regular);
-    public static readonly Font Tiny = MakeFont("Segoe UI", 9f / 1.333f, FontStyle.Regular);
+    public static readonly Font Tiny = MakeFont("Segoe UI", 7.5f, FontStyle.Regular);
+
     /// <summary>Текст с разрядкой — «печатная» типографика.</summary>
     public static void DrawSpaced(Graphics g, string text, Font font, Color color, int x, int y, float spacing)
     {
