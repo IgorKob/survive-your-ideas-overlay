@@ -9,64 +9,73 @@ namespace SyiOverlay;
 internal static class Theme
 {
     // NERV-терминал: тёмный корпус, светлые карточки, красный акцент
-    // токены из дизайн-ревью (§4)
-    public static readonly Color Shell = Color.FromArgb(11, 16, 32);      // bg-0
-    public static readonly Color Shell2 = Color.FromArgb(19, 26, 46);      // bg-1
-    public static readonly Color Surface = Color.FromArgb(27, 36, 68);     // surface
-    public static readonly Color Border = Color.FromArgb(42, 53, 88);      // border
-    public static readonly Color Card = Color.FromArgb(232, 236, 245);     // text-primary на bg-1
-    public static readonly Color Ok = Color.FromArgb(61, 220, 151);        // success
-    public static readonly Color Paper = Card;
-    public static readonly Color Bg = Shell;
-    public static readonly Color CardHeader = Color.FromArgb(198, 205, 222);
-    public static readonly Color Ink = Color.FromArgb(15, 23, 42);
-    public static readonly Color Muted = Color.FromArgb(74, 86, 118);      // ~5.2:1 на Card
-    public static readonly Color Faint = Color.FromArgb(96, 108, 138);     // ~4.6:1 на Card
-    public static readonly Color Line = Color.FromArgb(152, 162, 190);
-    public static readonly Color LineSoft = Color.FromArgb(185, 193, 212);
-    public static readonly Color Red = Color.FromArgb(224, 52, 68);        // accent NERV (#E0344F)
-    public static readonly Color RedBright = Color.FromArgb(240, 90, 104);
-    public static readonly Color White = Color.FromArgb(232, 236, 245);
-    public static readonly Color ShellMuted = Color.FromArgb(167, 176, 200); // ~7.5:1 на Shell
-    public static readonly Color ShellLine = Color.FromArgb(58, 76, 108);
-    public static readonly Color Blue = Color.FromArgb(71, 99, 155);
-    public static readonly Color Selection = Color.FromArgb(186, 193, 219);
-    public static readonly Color Hover = Color.FromArgb(230, 234, 243);
+    // РЕЙ v2: Night / Slate / Hair / Mist / Frost / Eye
+    public static readonly Color Night = Color.FromArgb(12, 16, 24);      // #0C1018
+    public static readonly Color Slate = Color.FromArgb(21, 27, 39);      // #151B27
+    public static readonly Color Hair = Color.FromArgb(38, 48, 66);       // #263042
+    public static readonly Color Mist = Color.FromArgb(138, 151, 171);    // #8A97AB
+    public static readonly Color Frost = Color.FromArgb(231, 237, 243);   // #E7EDF3
+    public static readonly Color Eye = Color.FromArgb(224, 40, 63);       // #E0283F
 
-    private static Font MakeFont(string family, float size, FontStyle style)
+    // совместимость
+    public static readonly Color Shell = Night;
+    public static readonly Color Shell2 = Slate;
+    public static readonly Color Surface = Slate;
+    public static readonly Color Border = Hair;
+    public static readonly Color Card = Slate;
+    public static readonly Color Paper = Slate;
+    public static readonly Color Bg = Night;
+    public static readonly Color CardHeader = Slate;
+    public static readonly Color Ink = Frost;
+    public static readonly Color Muted = Mist;
+    public static readonly Color Faint = Color.FromArgb(112, 124, 142);
+    public static readonly Color Line = Hair;
+    public static readonly Color LineSoft = Color.FromArgb(30, 39, 54);
+    public static readonly Color Red = Eye;
+    public static readonly Color RedBright = Eye;
+    public static readonly Color White = Frost;
+    public static readonly Color ShellMuted = Mist;
+    public static readonly Color ShellLine = Hair;
+    public static readonly Color Blue = Mist;
+    public static readonly Color Ok = Frost;
+    public static readonly Color Selection = Color.FromArgb(28, 36, 51);
+    public static readonly Color Hover = Color.FromArgb(23, 30, 43);
+    private static Font MakeFont(string[] families, float size, FontStyle style)
     {
-        try
+        foreach (string family in families)
         {
-            var font = new Font(family, size, style);
-            if (string.Equals(font.Name, family, StringComparison.OrdinalIgnoreCase))
+            try
             {
-                return font;
+                using var probe = new Font(family, size, style);
+                string actual = probe.Name;
+                if (actual.IndexOf(family.Split(' ')[0], StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return new Font(family, size, style);
+                }
             }
-
-            font.Dispose();
-        }
-        catch
-        {
-            // шрифта нет — берём запасной
+            catch
+            {
+                // пробуем следующий
+            }
         }
 
         return new Font("Segoe UI", size, style);
     }
-
     // ЕДИНАЯ ШКАЛА (5 размеров): 28 / 15 / 11 / 9 / 7.5
-    public static readonly Font Display = MakeFont("Bahnschrift Condensed", 28f, FontStyle.Bold);
-    public static readonly Font DisplaySmall = MakeFont("Bahnschrift Condensed", 15f, FontStyle.Bold);
-    public static readonly Font WordFont = MakeFont("Segoe UI Semibold", 11f, FontStyle.Regular);
-    public static readonly Font DescFont = MakeFont("Segoe UI", 9f, FontStyle.Regular);
-    public static readonly Font UiFont = MakeFont("Segoe UI", 9f, FontStyle.Regular);
-    public static readonly Font SmallFont = MakeFont("Segoe UI", 9f, FontStyle.Regular);
-    public static readonly Font SmallBold = MakeFont("Segoe UI", 9f, FontStyle.Bold);
-    public static readonly Font Mono = MakeFont("Consolas", 9f, FontStyle.Regular);
-    public static readonly Font StarFont = MakeFont("Segoe UI", 10f, FontStyle.Regular);
-    public static readonly Font Japan = MakeFont("Yu Gothic UI", 9f, FontStyle.Regular);
-    public static readonly Font JapanSmall = MakeFont("Yu Gothic UI", 8f, FontStyle.Regular);
-    public static readonly Font Tiny = MakeFont("Segoe UI", 7.5f, FontStyle.Regular);
-
+    public static readonly Font Display = MakeFont(new[] { "Barlow Condensed SemiBold", "Barlow Condensed", "Bahnschrift Condensed" }, 16f, FontStyle.Bold);
+    public static readonly Font DisplaySmall = MakeFont(new[] { "Barlow Condensed SemiBold", "Bahnschrift Condensed" }, 12f, FontStyle.Bold);
+    public static readonly Font Hero = MakeFont(new[] { "Barlow Condensed Light", "Barlow Condensed", "Bahnschrift Condensed Light", "Bahnschrift Condensed" }, 34f, FontStyle.Regular);
+    public static readonly Font Section = MakeFont(new[] { "Barlow", "Segoe UI" }, 15f, FontStyle.Regular);
+    public static readonly Font WordFont = MakeFont(new[] { "Barlow Condensed", "Bahnschrift Condensed", "Segoe UI" }, 15f, FontStyle.Regular);
+    public static readonly Font DescFont = MakeFont(new[] { "Barlow", "Segoe UI" }, 10f, FontStyle.Regular);
+    public static readonly Font UiFont = MakeFont(new[] { "Barlow", "Segoe UI" }, 10f, FontStyle.Regular);
+    public static readonly Font SmallFont = MakeFont(new[] { "Barlow", "Segoe UI" }, 9f, FontStyle.Regular);
+    public static readonly Font SmallBold = MakeFont(new[] { "Barlow SemiBold", "Barlow", "Segoe UI Semibold", "Segoe UI" }, 9f, FontStyle.Bold);
+    public static readonly Font Mono = MakeFont(new[] { "Consolas", "Cascadia Mono" }, 9f, FontStyle.Regular);
+    public static readonly Font StarFont = MakeFont(new[] { "Segoe UI Symbol", "Segoe UI" }, 10f, FontStyle.Regular);
+    public static readonly Font Japan = MakeFont(new[] { "Noto Sans CJK JP", "Yu Gothic UI", "MS Gothic" }, 9f, FontStyle.Regular);
+    public static readonly Font JapanSmall = MakeFont(new[] { "Noto Sans CJK JP", "Yu Gothic UI", "MS Gothic" }, 8f, FontStyle.Regular);
+    public static readonly Font Tiny = MakeFont(new[] { "Barlow", "Segoe UI" }, 8f, FontStyle.Regular);
     /// <summary>Текст с разрядкой — «печатная» типографика.</summary>
     public static void DrawSpaced(Graphics g, string text, Font font, Color color, int x, int y, float spacing)
     {
