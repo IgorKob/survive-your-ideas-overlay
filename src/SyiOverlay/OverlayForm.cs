@@ -109,7 +109,7 @@ private bool _settingsHover;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         Size = new Size(Metrics.P(600), Metrics.P(800));
-        MinimumSize = new Size(Metrics.P(560), Metrics.P(680));
+        MinimumSize = new Size(Metrics.P(560), Metrics.P(760));
         BackColor = Theme.Shell;
         ForeColor = Theme.White;
         KeyPreview = true;
@@ -1162,37 +1162,21 @@ private bool _settingsHover;
         var compactLocation = new Point(
             work.Left + Math.Max(0, (work.Width - targetW) / 2),
             work.Top + Math.Max(0, work.Height / 4));
+        var compactSize = new Size(targetW, targetH);
 
         if (on)
         {
             _normalBounds = Bounds;
             _settingsPanel.Visible = false;
 
-            // переключаем содержимое заранее: анимируется только рамка окна
             HideMain();
             _compactPanel.Visible = true;
-            _compactPanel.Invalidate();
             MinimumSize = Size.Empty;
-
             LayoutCompact();
             _compactSearch.Clear();
             UpdateCompactMatches();
 
-            if (AnimationsOn)
-            {
-                _compactFromLocation = Location;
-                _compactFromSize = Size;
-                _compactToLocation = compactLocation;
-                _compactToSize = new Size(targetW, targetH);
-                _compactProgress = 0;
-                _compactAnimating = true;
-                _fxTimer.Interval = 16;
-            }
-            else
-            {
-                Bounds = new Rectangle(compactLocation, new Size(targetW, targetH));
-            }
-
+            AnimateBounds(compactLocation, compactSize);
             ForceTopMost();
             _compactPanel.Invalidate();
             Activate();
@@ -1204,29 +1188,55 @@ private bool _settingsHover;
             _compactSearch.Clear();
             _suppressCompactRebuild = false;
 
+            // СНАЧАЛА возвращаем окну полный размер, и только потом показываем панели:
+            // иначе они верстаются в компактных 470px и разъезжаются
             _compactPanel.Visible = false;
-            ShowMain();
-            RepaintAll();
+            _normalRestored = false;
 
             if (AnimationsOn)
             {
-                _compactFromLocation = Location;
-                _compactFromSize = Size;
-                _compactToLocation = _normalBounds.Location;
-                _compactToSize = _normalBounds.Size;
-                _compactProgress = 0;
-                _compactAnimating = true;
-                _fxTimer.Interval = 16;
+                // панели показываем сразу — окно уже меняет размер синхронно
+                Bounds = _normalBounds;
+                MinimumSize = new Size(Metrics.P(560), Metrics.P(760));
+                ShowMainAfterCompact();
             }
             else
             {
                 Bounds = _normalBounds;
-                MinimumSize = new Size(Metrics.P(560), Metrics.P(680));
-                ForceTopMost();
+                MinimumSize = new Size(Metrics.P(560), Metrics.P(760));
+                ShowMainAfterCompact();
             }
         }
     }
 
+    private void ShowMainAfterCompact()
+    {
+        ShowMain();
+        PerformLayout();
+        _normalRestored = true;
+        RepaintAll();
+        ForceTopMost();
+    }
+
+    private bool _normalRestored;
+
+    private void AnimateBounds(Point toLocation, Size toSize)
+    {
+        if (!AnimationsOn)
+        {
+            Bounds = new Rectangle(toLocation, toSize);
+            return;
+        }
+
+        _compactFromLocation = Location;
+        _compactFromSize = Size;
+        _compactToLocation = toLocation;
+        _compactToSize = toSize;
+        _compactProgress = 0;
+        _compactAnimating = true;
+        FxTick();
+        _fxTimer.Interval = 16;
+    }
     private void FinishCompactAnimation()
     {
         if (_compact)
@@ -1238,8 +1248,8 @@ private bool _settingsHover;
         else
         {
             Bounds = _normalBounds;
-            MinimumSize = new Size(Metrics.P(560), Metrics.P(680));
-            ForceTopMost();
+            MinimumSize = new Size(Metrics.P(560), Metrics.P(760));
+            if (!_normalRestored) ShowMainAfterCompact();
         }
     }
     private void HideMain()
