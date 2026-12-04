@@ -31,6 +31,9 @@ internal sealed class OverlayForm : Form
     private BufferedPanel _hero = null!;
     private Button _heroInsert = null!;
     private Button _heroFav = null!;
+    private BufferedPanel _toast = null!;
+    private Label _toastText = null!;
+    private System.Windows.Forms.Timer _toastTimer = null!;
     private readonly Panel _searchPanel;
     private readonly TextBox _search;
     private Label _searchHint = null!;
@@ -230,10 +233,19 @@ private bool _settingsHover;
             BackColor = Theme.Night,
             ForeColor = Theme.Frost,
             Font = new Font("Segoe UI", 12f),
+            Text = "Слово или описание",
             TextAlign = HorizontalAlignment.Left,
-            PlaceholderText = "Слово или описание",
             TabStop = false
         };
+        _search.GotFocus += (_, _) =>
+        {
+            if (_search.Text == SearchPlaceholder) { _search.Text = string.Empty; _search.ForeColor = Theme.Frost; }
+        };
+        _search.LostFocus += (_, _) =>
+        {
+            if (_search.Text.Length == 0) { _search.Text = SearchPlaceholder; _search.ForeColor = Theme.Mist; }
+        };
+
         _search.TextChanged += (_, _) =>
         {
             UpdateSearchHint();
@@ -493,7 +505,7 @@ private bool _settingsHover;
     }
     private void LayoutSearch()
     {
-        _search.Left = Metrics.P(110);
+        _search.Left = Metrics.P(32);
         _search.Top = Metrics.P(14);
         _search.Width = Math.Max(Metrics.P(60), _searchPanel.Width - _search.Left - Metrics.P(8));
         _search.Height = Metrics.P(26);
@@ -681,7 +693,7 @@ private bool _settingsHover;
 
     private void RebuildList()
     {
-        string search = _search.Text.Trim();
+        string search = SearchQuery;
 
         // при активном поиске ищем по всему словарю, а не только в текущей категории
         IEnumerable<WordEntry> query;
@@ -774,7 +786,7 @@ private bool _settingsHover;
         }
 
         int textLeft = bounds.Left + Metrics.P(44);
-        string query = _search.Text.Trim();
+        string query = SearchQuery;
         int match = query.Length > 0 ? entry.Word.IndexOf(query, StringComparison.OrdinalIgnoreCase) : -1;
 
         TextRenderer.DrawText(g, entry.Word, Theme.WordFont,
@@ -852,6 +864,7 @@ private bool _settingsHover;
             }
 
             string how = inserted ? "вставлено" : (pasted ? "вставлено через буфер" : "ошибка буфера");
+            if (pasted) ShowToast($"Вставлено: {entry.Word}");
             SetStatus($"{entry.Word} → {how} · {_lastTargetName}", !pasted);
 
             if (pasted && AnimationsOn)
@@ -1339,20 +1352,20 @@ private bool _settingsHover;
             int width = _settingsPanel.ClientSize.Width;
             int height = _settingsPanel.ClientSize.Height;
             _settingsBack.Location = new Point(width - _settingsBack.Width - Metrics.P(36), Metrics.P(34));
-            _setPreOpenChat.Location = new Point(Metrics.P(36), Metrics.P(152));
-            _setTopMost.Location = new Point(Metrics.P(36), Metrics.P(186));
-            _setHotkeys.Location = new Point(Metrics.P(36), Metrics.P(220));
-            _setSmooth.Location = new Point(Metrics.P(36), Metrics.P(254));
-            _setTransitions.Location = new Point(Metrics.P(36), Metrics.P(288));
-            _setVignette.Location = new Point(Metrics.P(36), Metrics.P(322));
+            _setPreOpenChat.Location = new Point(Metrics.P(36), Metrics.P(142));
+            _setDelay.Location = new Point(width - Metrics.P(36) - _setDelay.Width, Metrics.P(208));
+            _setTestBox.Location = new Point(Metrics.P(36), Metrics.P(266));
+            _setTestBox.Width = Math.Max(Metrics.P(160), width - Metrics.P(120));
+            testButton.Location = new Point(Metrics.P(36), Metrics.P(302));
+            _setStatus.Location = new Point(Metrics.P(36), Metrics.P(342));
+            _setSmooth.Location = new Point(Metrics.P(36), Metrics.P(448));
+            _setTransitions.Location = new Point(Metrics.P(36), Metrics.P(482));
+            _setVignette.Location = new Point(Metrics.P(36), Metrics.P(516));
+            _setOpacity.Location = new Point(width - Metrics.P(36) - _setOpacity.Width, Metrics.P(572));
+            _setTopMost.Location = new Point(Metrics.P(36), Metrics.P(608));
+            _setHotkeys.Location = new Point(Metrics.P(36), Metrics.P(684));
             _setPreOpenChat.Width = _setTopMost.Width = _setHotkeys.Width = width - Metrics.P(72);
             _setSmooth.Width = _setTransitions.Width = _setVignette.Width = width - Metrics.P(72);
-            _setDelay.Location = new Point(width - Metrics.P(36) - _setDelay.Width, Metrics.P(384));
-            _setOpacity.Location = new Point(width - Metrics.P(36) - _setOpacity.Width, Metrics.P(432));
-            _setTestBox.Location = new Point(Metrics.P(36), Metrics.P(520));
-            _setTestBox.Width = Math.Max(Metrics.P(160), width - Metrics.P(160));
-            testButton.Location = new Point(Metrics.P(36), Metrics.P(558));
-            _setStatus.Location = new Point(Metrics.P(36), Metrics.P(598));
             reset.Location = new Point(Metrics.P(36), height - Metrics.P(40));
             save.Location = new Point(width - Metrics.P(36) - save.Width, height - Metrics.P(40));
             _settingsPanel.Invalidate();
@@ -1422,12 +1435,12 @@ private bool _settingsHover;
 
         DrawVignetteIfNeeded(g, ClientRectangle, 105);
 
-        Theme.DrawSpaced(g, "EVA-00 // SETTINGS", Theme.SmallBold, Theme.Red, Metrics.P(36), Metrics.P(32), 2f);
+        Theme.DrawSpaced(g, "EVA-00 // SETTINGS", Theme.SmallBold, Theme.Red, Metrics.P(36), Metrics.P(26), 2f);
 
-        TextRenderer.DrawText(g, "НАСТРОЙКИ", Theme.Display, new Point(Metrics.P(34), Metrics.P(46)),
+        TextRenderer.DrawText(g, "Настройки", Theme.Display, new Point(Metrics.P(34), Metrics.P(38)),
             Theme.Ink, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 
-        Theme.DrawSpaced(g, "ИНТЕРФЕЙС · ВВОД · ГОРЯЧИЕ КЛАВИШИ", Theme.SmallFont, Theme.Muted,
+        Theme.DrawSpaced(g, "Интерфейс · Ввод · Внешний вид · Клавиши", Theme.SmallFont, Theme.Muted,
             Metrics.P(36), Metrics.P(96), 1.3f);
 
         using (var pen = new Pen(Theme.Line))
@@ -1435,23 +1448,17 @@ private bool _settingsHover;
             g.DrawLine(pen, Metrics.P(36), Metrics.P(116), width - Metrics.P(36), Metrics.P(116));
         }
 
-        DrawSection(g, "Ввод", _setPreOpenChat.Top - Metrics.P(24));
+        DrawSection(g, "Ввод", Metrics.P(118));
         DrawSection(g, "Задержка перед Enter, мс", _setDelay.Top - Metrics.P(22));
-        DrawSection(g, "Внешний вид", _setOpacity.Top - Metrics.P(24));
-        DrawSection(g, "Проверка вставки", _setTestBox.Top - Metrics.P(24));
-
-        int inputTop = _setStatus.Top + Metrics.P(30);
-        DrawSection(g, "Ввод", inputTop);
-
-        using (var rule = new Pen(Theme.Line))
-        {
-            g.DrawLine(rule, Metrics.P(36), inputTop + Metrics.P(20), Metrics.P(36) + Metrics.P(56), inputTop + Metrics.P(20));
-        }
+        DrawSection(g, "Проверка вставки", _setTestBox.Top - Metrics.P(22));
+        DrawSection(g, "Внешний вид", Metrics.P(420));
+        DrawSection(g, "Прозрачность окна, %", _setOpacity.Top - Metrics.P(22));
+        DrawSection(g, "Горячие клавиши", Metrics.P(660));
 
         TextRenderer.DrawText(g,
             "Текст попадает в игру вставкой через буфер обмена (Ctrl+V). Roblox не принимает эмуляцию клавиатуры, поэтому работает только вставка.",
             Theme.SmallFont,
-            new Rectangle(Metrics.P(36), inputTop + Metrics.P(28), Math.Max(Metrics.P(160), width - Metrics.P(80)), Metrics.P(56)),
+            new Rectangle(Metrics.P(36), _setStatus.Top + Metrics.P(24), Math.Max(Metrics.P(160), width - Metrics.P(80)), Metrics.P(44)),
             Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
 
         Ornaments.DrawRotatedSpaced(g, "設定 ・ SYSTEM CONFIG", Theme.JapanSmall, Color.FromArgb(120, Theme.Faint),
@@ -1599,10 +1606,28 @@ private bool _settingsHover;
         _fxTimer.Interval = 16;
     }
 
+    private const string SearchPlaceholder = "Слово или описание";
+
+    private string SearchQuery => _search.Text == SearchPlaceholder ? string.Empty : _search.Text.Trim();
+
     private WordEntry? CurrentEntry()
     {
         int index = _list.SelectedIndex;
         return index >= 0 && index < _list.Items.Count ? _list.Items[index] : null;
+    }
+
+    private void ShowToast(string text)
+    {
+        if (_toast == null) return;
+
+        _toastText.Text = text;
+        int width = TextRenderer.MeasureText(text, Theme.SmallFont).Width + Metrics.P(24);
+        _toast.Size = new Size(Math.Max(Metrics.P(160), width), Metrics.P(36));
+        _toast.Location = new Point(Metrics.P(32), ClientSize.Height - Metrics.P(24) - _toast.Height - Metrics.P(16));
+        _toast.Visible = true;
+        _toast.BringToFront();
+        _toastTimer.Stop();
+        _toastTimer.Start();
     }
 
     private void UpdateHero()
@@ -1625,7 +1650,7 @@ private bool _settingsHover;
         g.Clear(Theme.Night);
         if (_reiFace == null) return;
 
-        float opacity = _search.Text.Length > 0 ? 0.35f : 1f;
+        float opacity = SearchQuery.Length > 0 ? 0.35f : 1f;
         int height = (int)(_artPanel.Height * 0.98);
         int width = (int)(height * (_reiFace.Width / (float)_reiFace.Height));
         if (width > _artPanel.Width) { width = _artPanel.Width; height = (int)(width * (_reiFace.Height / (float)_reiFace.Width)); }
@@ -1637,7 +1662,8 @@ private bool _settingsHover;
             var matrix = new ColorMatrix { Matrix33 = opacity };
             attributes.SetColorMatrix(matrix, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.DrawImage(_reiFace, dest, 0, 0, _reiFace.Width, _reiFace.Height, GraphicsUnit.Pixel, attributes);
+            int srcWidth = Math.Max(1, _reiFace.Width - 26);
+            g.DrawImage(_reiFace, dest, 0, 0, srcWidth, _reiFace.Height, GraphicsUnit.Pixel, attributes);
         }
 
         int fadeW = Math.Max(Metrics.P(60), dest.Width / 3);
@@ -1645,6 +1671,13 @@ private bool _settingsHover;
                    Theme.Night, Color.FromArgb(0, Theme.Night), LinearGradientMode.Horizontal))
         {
             g.FillRectangle(fade, new Rectangle(dest.Left, dest.Top, fadeW, dest.Height));
+        }
+
+        int fadeRight = Math.Max(Metrics.P(24), dest.Width / 8);
+        using (var fade = new LinearGradientBrush(new Rectangle(dest.Right - fadeRight, dest.Top, fadeRight, dest.Height),
+                   Color.FromArgb(0, Theme.Night), Theme.Night, LinearGradientMode.Horizontal))
+        {
+            g.FillRectangle(fade, new Rectangle(dest.Right - fadeRight, dest.Top, fadeRight, dest.Height));
         }
 
         int fadeH = Math.Max(Metrics.P(40), dest.Height / 4);
