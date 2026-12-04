@@ -37,6 +37,8 @@ internal sealed class OverlayForm : Form
     private readonly System.Windows.Forms.Timer _scrollTimer = new();
     private readonly ToolTip _thumbTip = new();
     private bool _sending;
+    private int _wheelAccum;
+    private readonly System.Windows.Forms.Timer _wheelTimer = new();
     private IntPtr _mouseHook;
     private Native.LowLevelMouseProc? _mouseProc;
     private Label _emptyLabel = null!;
@@ -270,9 +272,25 @@ internal sealed class OverlayForm : Form
             if (_list.IsHandleCreated) Native.ShowScrollBar(_list.Handle, 3, false);
             UpdateScrollThumb();
         };
-        _list.MouseWheel += (_, _) => BeginInvoke(new Action(() => UpdateScrollThumb()));
-        _list.KeyUp += (_, _) => UpdateScrollThumb();
-        _list.MouseUp += (_, _) => BeginInvoke(new Action(() => UpdateScrollThumb()));
+        _list.MouseWheel += (_, e) => { _wheelAccum += e.Delta; if (!_wheelTimer.Enabled) _wheelTimer.Start(); };
+        
+        
+
+        _wheelTimer.Interval = 45;
+        _wheelTimer.Tick += (_, _) =>
+        {
+            _wheelTimer.Stop();
+            if (_wheelAccum == 0) return;
+
+            int steps = Math.Clamp(_wheelAccum / 120, -5, 5);
+            if (steps == 0) steps = Math.Sign(_wheelAccum);
+            _wheelAccum = 0;
+
+            int visible = Math.Max(1, _list.ClientSize.Height / Math.Max(1, _list.ItemHeight));
+            int maxTop = Math.Max(0, _list.Items.Count - visible);
+            _list.TopIndex = Math.Clamp(_list.TopIndex - steps * 3, 0, maxTop);
+            UpdateScrollThumb(true);
+        };
 
         _scrollTimer.Interval = 250;
         _scrollTimer.Tick += (_, _) => UpdateScrollThumb();
@@ -352,7 +370,7 @@ internal sealed class OverlayForm : Form
     {
         int word = (int)Math.Ceiling(Theme.WordFont.GetHeight());
         int desc = (int)Math.Ceiling(Theme.DescFont.GetHeight());
-        return Math.Max(Metrics.P(46), word + desc + Metrics.P(20));
+        return Math.Max(Metrics.P(40), word + desc + Metrics.P(14));
     }
 
     private Rectangle CompactButtonRect => new(Width - Metrics.P(78), Metrics.P(8), Metrics.P(20), Metrics.P(20));
@@ -880,7 +898,10 @@ internal sealed class OverlayForm : Form
         int wordHeight = (int)Math.Ceiling(Theme.WordFont.GetHeight());
         int descHeight = (int)Math.Ceiling(Theme.DescFont.GetHeight());
 
-        Ornaments.DrawDottedRule(g, left, right, bounds.Bottom - 1, Theme.LineSoft, 2, 3);
+        using (var separator = new Pen(Color.FromArgb(150, Theme.LineSoft)))
+        {
+            g.DrawLine(separator, left, bounds.Bottom - 1, right, bounds.Bottom - 1);
+        }
 
         if (withNumber)
         {
@@ -1809,11 +1830,8 @@ internal sealed class OverlayForm : Form
             if (listRect.Contains(info.pt.X, info.pt.Y) && _list.Items.Count > 0)
             {
                 int delta = (short)((info.mouseData >> 16) & 0xFFFF);
-                int lines = Math.Max(1, SystemInformation.MouseWheelScrollLines);
-                int visible = Math.Max(1, _list.ClientSize.Height / Math.Max(1, _list.ItemHeight));
-                int maxTop = Math.Max(0, _list.Items.Count - visible);
-                _list.TopIndex = Math.Clamp(_list.TopIndex - Math.Sign(delta) * lines, 0, maxTop);
-                UpdateScrollThumb(true);
+                _wheelAccum += delta;
+                if (!_wheelTimer.Enabled) _wheelTimer.Start();
                 return (IntPtr)1;
             }
         }
@@ -1913,6 +1931,7 @@ internal sealed class OverlayForm : Form
             _statusTimer.Dispose();
             _topTimer.Dispose();
             _scrollTimer.Dispose();
+            _wheelTimer.Dispose();
             _thumbTip.Dispose();
             _reiFace?.Dispose();
             _reiBody?.Dispose();
