@@ -356,6 +356,7 @@ private bool _settingsHover;
         return Math.Max(Metrics.P(40), word + desc + Metrics.P(14));
     }
 
+    private Rectangle SettingsButtonRect => new(Width - Metrics.P(112), Metrics.P(8), Metrics.P(24), Metrics.P(20));
     private Rectangle CompactButtonRect => new(Width - Metrics.P(78), Metrics.P(8), Metrics.P(20), Metrics.P(20));
     private Rectangle MinButtonRect => new(Width - Metrics.P(54), Metrics.P(8), Metrics.P(20), Metrics.P(20));
     private Rectangle CloseButtonRect => new(Width - Metrics.P(30), Metrics.P(8), Metrics.P(20), Metrics.P(20));
@@ -386,6 +387,7 @@ private bool _settingsHover;
         TextRenderer.DrawText(g, keys, Theme.SmallFont,
             new Point(Width - keysWidth - Metrics.P(120), Metrics.P(20)), Theme.Mist, TextFormatFlags.NoPrefix);
 
+        DrawWindowButton(g, SettingsButtonRect, "⚙", _headerHover == 3);
         DrawWindowButton(g, CompactButtonRect, "▭", _headerHover == 2);
         DrawWindowButton(g, MinButtonRect, "—", _headerHover == 1);
         DrawWindowButton(g, CloseButtonRect, "✕", _headerHover == 0);
@@ -432,6 +434,7 @@ private bool _settingsHover;
         int hover = CloseButtonRect.Contains(e.Location) ? 0
             : MinButtonRect.Contains(e.Location) ? 1
             : CompactButtonRect.Contains(e.Location) ? 2
+            : SettingsButtonRect.Contains(e.Location) ? 3
             : -1;
 
         if (hover == _headerHover) return;
@@ -452,6 +455,12 @@ private bool _settingsHover;
         if (MinButtonRect.Contains(e.Location))
         {
             WindowState = FormWindowState.Minimized;
+            return;
+        }
+
+        if (SettingsButtonRect.Contains(e.Location))
+        {
+            ShowSettings(true);
             return;
         }
 
