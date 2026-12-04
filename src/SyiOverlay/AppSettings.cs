@@ -19,6 +19,8 @@ internal sealed class AppSettings
     public int WindowX { get; set; } = -1;
     public int WindowY { get; set; } = -1;
     public List<string> Favorites { get; set; } = new();
+    public List<string> Recent { get; set; } = new();
+    public int Opacity { get; set; } = 100;
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
@@ -32,6 +34,7 @@ internal sealed class AppSettings
                 if (loaded != null)
                 {
                     loaded.Favorites ??= new List<string>();
+                    loaded.Recent ??= new List<string>();
                     return loaded;
                 }
             }
@@ -57,6 +60,13 @@ internal sealed class AppSettings
     }
 
     public bool IsFavorite(string word) => Favorites.Contains(word);
+
+    public void PushRecent(string word)
+    {
+        Recent.RemoveAll(w => string.Equals(w, word, StringComparison.OrdinalIgnoreCase));
+        Recent.Insert(0, word);
+        if (Recent.Count > 10) Recent.RemoveRange(10, Recent.Count - 10);
+    }
 
     public void ToggleFavorite(string word)
     {

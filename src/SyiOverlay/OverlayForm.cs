@@ -65,6 +65,7 @@ private bool _settingsHover;
     private CheckRow _setTransitions = null!;
     private CheckRow _setVignette = null!;
     private Stepper _setDelay = null!;
+    private Stepper _setOpacity = null!;
     private TextBox _setTestBox = null!;
     private Label _setStatus = null!;
     private Label _settingsBack = null!;
@@ -74,6 +75,7 @@ private bool _settingsHover;
 
     private string? _category;
     private bool _favoritesOnly;
+    private bool _recentOnly;
     private bool _compact;
     private Rectangle _normalBounds;
     private IntPtr _lastTarget;
@@ -683,25 +685,37 @@ private bool _settingsHover;
 
     private int _lastItemCount;
 
+    /// <summary>Ранжирование: точное → префикс → вхождение в слово → вхождение в описание.</summary>
+    private static int Score(WordEntry entry, string query)
+    {
+        string w = entry.Word;
+        if (w.Equals(query, StringComparison.OrdinalIgnoreCase)) return 100;
+        if (w.StartsWith(query, StringComparison.OrdinalIgnoreCase)) return 80;
+        if (w.Contains(query, StringComparison.OrdinalIgnoreCase)) return 60;
+        if (entry.Description.Contains(query, StringComparison.OrdinalIgnoreCase)) return 40;
+        return 0;
+    }
+
     private void RebuildList()
     {
-        IEnumerable<WordEntry> query = _all;
-
-        if (_favoritesOnly)
-        {
-            query = query.Where(w => _settings.IsFavorite(w.Word));
-        }
-        else if (_category != null)
-        {
-            query = query.Where(w => w.Category == _category);
-        }
-
         string search = _search.Text.Trim();
+
+        // при активном поиске ищем по всему словарю, а не только в текущей категории
+        IEnumerable<WordEntry> query;
         if (search.Length > 0)
         {
-            query = query.Where(w =>
-                w.Word.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                w.Description.Contains(search, StringComparison.OrdinalIgnoreCase));
+            query = _all.Where(w => Score(w, search) > 0)
+                .OrderByDescending(w => Score(w, search))
+                .ThenBy(w => w.Word.Length)
+                .ThenBy(w => w.Word, StringComparer.OrdinalIgnoreCase);
+        }
+        else
+        {
+            query = _all;
+            if (_favoritesOnly) query = query.Where(w => _settings.IsFavorite(w.Word));
+            else if (_category != null) query = query.Where(w => w.Category == _category);
+
+            if (_recentOnly) query = query.Where(w => _settings.Recent.Contains(w.Word));
         }
 
         List<WordEntry> items = query.ToList();
@@ -711,7 +725,6 @@ private bool _settingsHover;
         if (_emptyLabel != null) _emptyLabel.Visible = items.Count == 0;
         _footer.Invalidate();
     }
-
     private int _itemCount;
 
     private void CompactList_DrawItem(object? sender, DrawItemEventArgs e)
@@ -879,6 +892,12 @@ private bool _settingsHover;
             {
                 await Task.Delay(Math.Max(80, _settings.CharDelayMs));
                 Native.PressEnter();
+            }
+
+            if (pasted)
+            {
+                _settings.PushRecent(entry.Word);
+                SaveSettings();
             }
 
             string how = inserted ? "вставлено" : (pasted ? "вставлено через буфер" : "ошибка буфера");
@@ -1293,6 +1312,15 @@ private bool _settingsHover;
         _setTransitions = new CheckRow { Text = "Анимации переходов и нажатий", BackColor = Theme.Card };
         _setVignette = new CheckRow { Text = "Виньетка (затемнение углов)", BackColor = Theme.Card };
 
+        _setOpacity = new Stepper
+        {
+            Minimum = 60,
+            Maximum = 100,
+            Step = 5,
+            Size = new Size(Metrics.P(76), Metrics.P(26)),
+            Value = Math.Clamp(_settings.Opacity, 60, 100)
+        };
+
         _setDelay = new Stepper
         {
             Minimum = 0,
@@ -1351,7 +1379,7 @@ private bool _settingsHover;
 
         _settingsPanel.Controls.AddRange(new Control[]
         {
-            _settingsBack, _setPreOpenChat, _setTopMost, _setHotkeys, _setSmooth, _setTransitions, _setVignette, _setDelay,
+            _settingsBack, _setPreOpenChat, _setTopMost, _setHotkeys, _setSmooth, _setTransitions, _setVignette, _setDelay, _setOpacity,
             _setTestBox, testButton, reset, save, _setStatus
         });
 
@@ -1369,10 +1397,11 @@ private bool _settingsHover;
             _setPreOpenChat.Width = _setTopMost.Width = _setHotkeys.Width = width - Metrics.P(72);
             _setSmooth.Width = _setTransitions.Width = _setVignette.Width = width - Metrics.P(72);
             _setDelay.Location = new Point(width - Metrics.P(36) - _setDelay.Width, Metrics.P(384));
-            _setTestBox.Location = new Point(Metrics.P(36), Metrics.P(470));
+            _setOpacity.Location = new Point(width - Metrics.P(36) - _setOpacity.Width, Metrics.P(432));
+            _setTestBox.Location = new Point(Metrics.P(36), Metrics.P(520));
             _setTestBox.Width = Math.Max(Metrics.P(160), width - Metrics.P(160));
-            testButton.Location = new Point(Metrics.P(36), Metrics.P(508));
-            _setStatus.Location = new Point(Metrics.P(36), Metrics.P(548));
+            testButton.Location = new Point(Metrics.P(36), Metrics.P(558));
+            _setStatus.Location = new Point(Metrics.P(36), Metrics.P(598));
             reset.Location = new Point(Metrics.P(36), height - Metrics.P(40));
             save.Location = new Point(width - Metrics.P(36) - save.Width, height - Metrics.P(40));
             _settingsPanel.Invalidate();
@@ -1457,6 +1486,7 @@ private bool _settingsHover;
 
         DrawSection(g, "ПОВЕДЕНИЕ", _setPreOpenChat.Top - Metrics.P(24));
         DrawSection(g, "ЗАДЕРЖКА ПЕРЕД ENTER, МС", _setDelay.Top - Metrics.P(22));
+        DrawSection(g, "ПРОЗРАЧНОСТЬ ОКНА, %", _setOpacity.Top - Metrics.P(24));
         DrawSection(g, "ПРОВЕРКА ВВОДА", _setTestBox.Top - Metrics.P(24));
 
         int inputTop = _setStatus.Top + Metrics.P(30);
@@ -1504,6 +1534,7 @@ private bool _settingsHover;
             _setTopMost.Checked = _settings.TopMost;
             _setHotkeys.Checked = _settings.FavoriteHotkeys;
             _setSmooth.Checked = _settings.SmoothScroll;
+            _setOpacity.Value = Math.Clamp(_settings.Opacity, 60, 100);
             _setTransitions.Checked = _settings.Transitions;
             _setVignette.Checked = _settings.Vignette;
             _setDelay.Value = Math.Clamp(_settings.CharDelayMs, 0, 600);
@@ -1538,6 +1569,8 @@ private bool _settingsHover;
         _settings.Transitions = _setTransitions.Checked;
         _settings.Vignette = _setVignette.Checked;
         _settings.CharDelayMs = _setDelay.Value;
+        _settings.Opacity = _setOpacity.Value;
+        Opacity = _settings.Opacity / 100.0;
         ApplyAnimationSettings();
         SaveSettings();
         RegisterFavoriteHotkeys();
