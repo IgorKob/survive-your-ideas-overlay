@@ -1771,8 +1771,8 @@ private bool _settingsHover;
     // глаза на сетке 140×84: строки 45–53, левый 50–65, правый 88–103
     private static readonly (int R0, int R1, int C0, int C1)[] EyeRects =
     {
-        (45, 53, 50, 65),
-        (45, 53, 88, 103)
+        (49, 53, 52, 64),
+        (47, 51, 94, 106)
     };
 
     private char[,] BuildAsciiGrid(Bitmap src)
