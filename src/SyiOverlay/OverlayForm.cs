@@ -437,7 +437,7 @@ private bool _settingsHover;
             g.DrawRectangle(pen, rect);
         }
 
-        TextRenderer.DrawText(g, glyph, Theme.SmallFont, rect, Theme.Ink,
+        TextRenderer.DrawText(g, glyph, Theme.SmallFont, rect, Color.FromArgb(12, 16, 24),
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
 
@@ -1295,8 +1295,8 @@ private bool _settingsHover;
 
         _setTestBox = new TextBox
         {
-            BackColor = Color.FromArgb(236, 239, 246),
-            ForeColor = Theme.Ink,
+            BackColor = Color.FromArgb(240, 242, 247),
+            ForeColor = Color.FromArgb(12, 16, 24),
             BorderStyle = BorderStyle.FixedSingle,
             Font = new Font("Consolas", 10f),
             Height = Metrics.P(28)
@@ -1667,24 +1667,27 @@ private bool _settingsHover;
         }
 
         int fadeW = Math.Max(Metrics.P(60), dest.Width / 3);
-        using (var fade = new LinearGradientBrush(new Rectangle(dest.Left, dest.Top, fadeW, dest.Height),
-                   Theme.Night, Color.FromArgb(0, Theme.Night), LinearGradientMode.Horizontal))
+        for (int x = 0; x < fadeW; x++)
         {
-            g.FillRectangle(fade, new Rectangle(dest.Left, dest.Top, fadeW, dest.Height));
+            int alpha = (int)(255 * (1f - x / (float)fadeW));
+            using var brush = new SolidBrush(Color.FromArgb(alpha, Theme.Night));
+            g.FillRectangle(brush, dest.Left + x, dest.Top, 1, dest.Height);
         }
 
         int fadeRight = Math.Max(Metrics.P(24), dest.Width / 8);
-        using (var fade = new LinearGradientBrush(new Rectangle(dest.Right - fadeRight, dest.Top, fadeRight, dest.Height),
-                   Color.FromArgb(0, Theme.Night), Theme.Night, LinearGradientMode.Horizontal))
+        for (int x = 0; x < fadeRight; x++)
         {
-            g.FillRectangle(fade, new Rectangle(dest.Right - fadeRight, dest.Top, fadeRight, dest.Height));
+            int alpha = (int)(255 * (1f - x / (float)fadeRight));
+            using var brush = new SolidBrush(Color.FromArgb(alpha, Theme.Night));
+            g.FillRectangle(brush, dest.Right - 1 - x, dest.Top, 1, dest.Height);
         }
 
         int fadeH = Math.Max(Metrics.P(40), dest.Height / 4);
-        using (var fade = new LinearGradientBrush(new Rectangle(dest.Left, dest.Bottom - fadeH, dest.Width, fadeH),
-                   Color.FromArgb(0, Theme.Night), Theme.Night, LinearGradientMode.Vertical))
+        for (int y = 0; y < fadeH; y++)
         {
-            g.FillRectangle(fade, new Rectangle(dest.Left, dest.Bottom - fadeH, dest.Width, fadeH));
+            int alpha = (int)(255 * (1f - y / (float)fadeH));
+            using var brush = new SolidBrush(Color.FromArgb(alpha, Theme.Night));
+            g.FillRectangle(brush, dest.Left, dest.Bottom - 1 - y, dest.Width, 1);
         }
     }
 
