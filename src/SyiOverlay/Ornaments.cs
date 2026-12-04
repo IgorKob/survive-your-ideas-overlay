@@ -39,6 +39,7 @@ internal static class Ornaments
     {
         using var pen = new Pen(color, thickness) { StartCap = LineCap.Round, EndCap = LineCap.Round };
         using var brush = new SolidBrush(color);
+        SmoothingMode oldSmoothing = g.SmoothingMode;
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
         int cx = rect.Left + rect.Width / 2;
@@ -211,6 +212,8 @@ internal static class Ornaments
                 g.DrawRectangle(pen, cx + 1, cy + 1, 5, 5);
                 break;
         }
+
+        g.SmoothingMode = oldSmoothing;
     }
 
     private static void DrawStar(Graphics g, Pen pen, int cx, int cy, int r)

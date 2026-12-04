@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
@@ -30,8 +31,14 @@ internal sealed class OverlayForm : Form
     private Label _searchHint = null!;
     private readonly BufferedListBox _list;
     private readonly Panel _listThumb;
+    private readonly Panel _scrollTrack;
     private readonly Panel _footer;
     private readonly System.Windows.Forms.Timer _scrollTimer = new();
+    private readonly ToolTip _thumbTip = new();
+    private bool _sending;
+    private IntPtr _mouseHook;
+    private Native.LowLevelMouseProc? _mouseProc;
+    private Label _emptyLabel = null!;
 
     private Panel _compactPanel = null!;
     private TextBox _compactSearch = null!;
@@ -83,6 +90,7 @@ internal sealed class OverlayForm : Form
 
         Text = "SYI Overlay — словарь Survive Your Ideas";
         FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         Size = new Size(Metrics.P(560), Metrics.P(800));
         MinimumSize = new Size(Metrics.P(520), Metrics.P(680));
@@ -94,11 +102,13 @@ internal sealed class OverlayForm : Form
         AutoScaleMode = AutoScaleMode.None;
 
         Rectangle work = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
-        Location = settings.WindowX >= 0 && settings.WindowY >= 0
-            ? new Point(settings.WindowX, settings.WindowY)
-            : new Point(work.Right - Width - Metrics.P(26), work.Top + Metrics.P(28));
+        int startX = settings.WindowX >= 0 ? settings.WindowX : work.Right - Width - Metrics.P(26);
+        int startY = settings.WindowY >= 0 ? settings.WindowY : work.Top + Metrics.P(28);
+        startX = Math.Clamp(startX, work.Left, Math.Max(work.Left, work.Right - Width));
+        startY = Math.Clamp(startY, work.Top, Math.Max(work.Top, work.Bottom - Height));
+        Location = new Point(startX, startY);
 
-        var root = new TableLayoutPanel
+        var root = new BufferedTableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
@@ -113,7 +123,7 @@ internal sealed class OverlayForm : Form
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         root.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(44)));
 
-        _header = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Shell };
+        _header = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Shell };
         _header.Paint += Header_Paint;
         _header.MouseDown += Header_MouseDown;
         _header.MouseMove += Header_MouseMove;
@@ -121,18 +131,18 @@ internal sealed class OverlayForm : Form
         root.Controls.Add(_header, 0, 0);
         root.SetColumnSpan(_header, 2);
 
-        var sideHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Shell, Padding = new Padding(Metrics.P(14), Metrics.P(6), Metrics.P(6), Metrics.P(10)) };
+        var sideHost = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Shell, Padding = new Padding(Metrics.P(14), Metrics.P(6), Metrics.P(6), Metrics.P(10)) };
         _sidebar = new CategoryList { Dock = DockStyle.Fill };
         _sidebar.SelectionChanged += (_, _) => OnCategoryChanged();
         sideHost.Controls.Add(_sidebar);
         root.Controls.Add(sideHost, 0, 1);
 
-        var listHost = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Shell, Padding = new Padding(Metrics.P(6), Metrics.P(6), Metrics.P(14), Metrics.P(10)) };
+        var listHost = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Shell, Padding = new Padding(Metrics.P(6), Metrics.P(6), Metrics.P(14), Metrics.P(10)) };
         _listCard = new CardHost { Dock = DockStyle.Fill };
         listHost.Controls.Add(_listCard);
         root.Controls.Add(listHost, 1, 1);
 
-        var inner = new TableLayoutPanel
+        var inner = new BufferedTableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
@@ -144,7 +154,7 @@ internal sealed class OverlayForm : Form
         inner.RowStyles.Add(new RowStyle(SizeType.Absolute, Metrics.P(58)));
         inner.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
-        _searchPanel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Card };
+        _searchPanel = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Card };
         _searchPanel.Paint += Search_Paint;
         _searchPanel.Resize += (_, _) => LayoutSearch();
 
@@ -161,6 +171,7 @@ internal sealed class OverlayForm : Form
             UpdateSearchHint();
             RebuildList();
         };
+        _search.KeyDown += Search_KeyDown;
         _search.GotFocus += (_, _) => UpdateSearchHint();
         _search.LostFocus += (_, _) => UpdateSearchHint();
         _searchPanel.Controls.Add(_search);
@@ -195,16 +206,40 @@ internal sealed class OverlayForm : Form
         _list.DrawItem += List_DrawItem;
         _list.MouseMove += List_MouseMove;
         _list.MouseLeave += (_, _) => { _hoverIndex = -1; _list.Invalidate(); };
+        _list.MouseDown += List_MouseDown;
         _list.MouseUp += List_MouseUp;
         _list.KeyDown += List_KeyDown;
         _list.BeforeActivation += (_, _) => RefreshTargetFromForeground();
         inner.Controls.Add(_list, 0, 1);
 
-        _listThumb = new Panel { Width = Metrics.P(4), Height = Metrics.P(30), Visible = false, BackColor = Theme.Card };
+        _scrollTrack = new Panel
+        {
+            Width = Metrics.P(12),
+            Height = Metrics.P(30),
+            Visible = false,
+            BackColor = Theme.Card,
+            Cursor = Cursors.Hand
+        };
+        _scrollTrack.Paint += (_, e) =>
+        {
+            using var pen = new Pen(Theme.LineSoft);
+            e.Graphics.DrawLine(pen, _scrollTrack.Width / 2, 0, _scrollTrack.Width / 2, _scrollTrack.Height);
+        };
+        _scrollTrack.MouseDown += ScrollTrack_MouseDown;
+        _list.Controls.Add(_scrollTrack);
+
+        _listThumb = new Panel
+        {
+            Width = Metrics.P(7),
+            Height = Metrics.P(30),
+            Visible = false,
+            BackColor = Theme.Card,
+            Cursor = Cursors.SizeNS
+        };
         _listThumb.Paint += (_, e) =>
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var brush = new SolidBrush(Theme.Blue);
+            using var brush = new SolidBrush(_thumbHover ? Theme.RedBright : Theme.Blue);
             using var path = new GraphicsPath();
             int radius = Metrics.P(2);
             Rectangle r = new(0, 0, _listThumb.Width - 1, _listThumb.Height - 1);
@@ -215,18 +250,29 @@ internal sealed class OverlayForm : Form
             path.CloseFigure();
             e.Graphics.FillPath(brush, path);
         };
+        _listThumb.MouseEnter += (_, _) => { _thumbHover = true; _listThumb.Invalidate(); };
+        _listThumb.MouseLeave += (_, _) => { _thumbHover = false; _listThumb.Invalidate(); };
+        _thumbTip.SetToolTip(_listThumb, "Потяните, чтобы прокрутить список");
+        _listThumb.MouseDown += ListThumb_MouseDown;
+        _listThumb.MouseMove += ListThumb_MouseMove;
+        _listThumb.MouseUp += ListThumb_MouseUp;
         _list.Controls.Add(_listThumb);
+        _listThumb.BringToFront();
         _list.HandleCreated += (_, _) =>
         {
             Native.ShowScrollBar(_list.Handle, 3, false);
             UpdateScrollThumb();
         };
-        _list.Resize += (_, _) => UpdateScrollThumb();
-        _list.MouseWheel += (_, _) => BeginInvoke(new Action(UpdateScrollThumb));
+        _list.Resize += (_, _) =>
+        {
+            if (_list.IsHandleCreated) Native.ShowScrollBar(_list.Handle, 3, false);
+            UpdateScrollThumb();
+        };
+        _list.MouseWheel += (_, _) => BeginInvoke(new Action(() => UpdateScrollThumb()));
         _list.KeyUp += (_, _) => UpdateScrollThumb();
-        _list.MouseUp += (_, _) => BeginInvoke(new Action(UpdateScrollThumb));
+        _list.MouseUp += (_, _) => BeginInvoke(new Action(() => UpdateScrollThumb()));
 
-        _scrollTimer.Interval = 200;
+        _scrollTimer.Interval = 250;
         _scrollTimer.Tick += (_, _) => UpdateScrollThumb();
         _scrollTimer.Start();
 
@@ -238,11 +284,26 @@ internal sealed class OverlayForm : Form
             var desired = new Padding(0, 0, 0, pad);
             if (inner.Padding == desired) return;
             inner.Padding = desired;
+            if (_list.IsHandleCreated) Native.ShowScrollBar(_list.Handle, 3, false);
+            UpdateScrollThumb();
         };
 
         _listCard.Controls.Add(inner);
 
-        _footer = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Shell };
+        _emptyLabel = new Label
+        {
+            Text = "ничего не найдено\r\nизмените запрос или категорию",
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter,
+            BackColor = Theme.Card,
+            ForeColor = Theme.Muted,
+            Font = Theme.DescFont,
+            Visible = false
+        };
+        inner.Controls.Add(_emptyLabel, 0, 1);
+        _emptyLabel.BringToFront();
+
+        _footer = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Shell };
         _footer.Paint += Footer_Paint;
         _footer.MouseUp += Footer_MouseUp;
         _footer.MouseMove += Footer_MouseMove;
@@ -267,7 +328,7 @@ internal sealed class OverlayForm : Form
             ShowIdleStatus();
         };
 
-        _topTimer.Interval = 1500;
+        _topTimer.Interval = 4000;
         _topTimer.Tick += (_, _) => ForceTopMost();
         _topTimer.Start();
 
@@ -296,9 +357,9 @@ internal sealed class OverlayForm : Form
     private Rectangle MinButtonRect => new(Width - Metrics.P(54), Metrics.P(8), Metrics.P(20), Metrics.P(20));
     private Rectangle CloseButtonRect => new(Width - Metrics.P(30), Metrics.P(8), Metrics.P(20), Metrics.P(20));
 
-    private Rectangle EnterRect => new(Metrics.P(16), Metrics.P(8), Metrics.P(104), Metrics.P(30));
-    private Rectangle SlashRect => new(Metrics.P(126), Metrics.P(8), Metrics.P(26), Metrics.P(26));
-    private Rectangle GearRect => new(Metrics.P(158), Metrics.P(8), Metrics.P(28), Metrics.P(28));
+    private Rectangle EnterRect => new(Metrics.P(16), Metrics.P(8), Metrics.P(100), Metrics.P(22));
+    private Rectangle SlashRect => new(Metrics.P(126), Metrics.P(8), Metrics.P(22), Metrics.P(24));
+    private Rectangle GearRect => new(Metrics.P(156), Metrics.P(8), Metrics.P(22), Metrics.P(24));
 
     // ================= шапка =================
 
@@ -307,22 +368,19 @@ internal sealed class OverlayForm : Form
         Graphics g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
-        using (var bg = new LinearGradientBrush(ClientRectangle, Theme.Shell, Theme.Shell2, LinearGradientMode.Vertical))
+        using (var bg = new LinearGradientBrush(_header.ClientRectangle, Theme.Shell, Theme.Shell2, LinearGradientMode.Vertical))
         {
             g.FillRectangle(bg, ClientRectangle);
         }
 
         DrawPortrait(g);
 
-        using (var fade = new LinearGradientBrush(
-            new Rectangle(0, _header.Height - Metrics.P(54), _header.Width, Metrics.P(54)),
-            Color.FromArgb(0, Theme.Shell), Color.FromArgb(235, Theme.Shell), LinearGradientMode.Vertical))
-        {
-            g.FillRectangle(fade, 0, _header.Height - Metrics.P(54), _header.Width, Metrics.P(54));
-        }
 
-        DrawPhotoCard(g, _cardEva, new Rectangle(_header.Width - Metrics.P(286), Metrics.P(28), Metrics.P(94), Metrics.P(106)), -7f);
-        DrawPhotoCard(g, _cardSide, new Rectangle(_header.Width - Metrics.P(268), Metrics.P(148), Metrics.P(116), Metrics.P(74)), 6f);
+        if (_header.Width >= Metrics.P(548))
+        {
+            DrawPhotoCard(g, _cardEva, new Rectangle(_header.Width - Metrics.P(286), Metrics.P(28), Metrics.P(94), Metrics.P(106)), -7f);
+            DrawPhotoCard(g, _cardSide, new Rectangle(_header.Width - Metrics.P(268), Metrics.P(148), Metrics.P(116), Metrics.P(74)), 6f);
+        }
         DrawEmblem(g);
 
         Theme.DrawSpaced(g, "GOD'S IN HIS", Theme.Tiny, Theme.White, Metrics.P(18), Metrics.P(72), 0.3f);
@@ -374,10 +432,13 @@ internal sealed class OverlayForm : Form
 
     private static void DrawEmblem(Graphics g)
     {
-        var leaf = new GraphicsPath();
+        var state = g.Save();
+        g.TranslateTransform(Metrics.P(16), Metrics.P(10));
+
+        using var leaf = new GraphicsPath();
         leaf.StartFigure();
-        leaf.AddBezier(20, 70, 24, 40, 42, 20, 64, 12);
-        leaf.AddBezier(64, 12, 70, 34, 54, 58, 30, 68);
+        leaf.AddBezier(Metrics.P(6), Metrics.P(64), Metrics.P(10), Metrics.P(32), Metrics.P(28), Metrics.P(12), Metrics.P(50), Metrics.P(4));
+        leaf.AddBezier(Metrics.P(50), Metrics.P(4), Metrics.P(56), Metrics.P(28), Metrics.P(40), Metrics.P(50), Metrics.P(18), Metrics.P(62));
         leaf.CloseFigure();
 
         using (var fill = new SolidBrush(Theme.Red))
@@ -389,27 +450,29 @@ internal sealed class OverlayForm : Form
         {
             g.FillPolygon(cut, new[]
             {
-                new Point(38, 44), new Point(58, 34), new Point(52, 46), new Point(44, 54)
+                new Point(Metrics.P(24), Metrics.P(38)),
+                new Point(Metrics.P(44), Metrics.P(28)),
+                new Point(Metrics.P(38), Metrics.P(40)),
+                new Point(Metrics.P(30), Metrics.P(48))
             });
         }
 
         TextRenderer.DrawText(g, "NERV", Theme.SmallBold,
-            new Rectangle(18, 52, 40, 12), Theme.White,
+            new Rectangle(0, Metrics.P(48), Metrics.P(56), Metrics.P(12)), Theme.White,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix);
+
+        g.Restore(state);
     }
 
     private void DrawPortrait(Graphics g)
     {
         if (_reiFace == null) return;
 
-        int height = Metrics.P(206);
+        int height = Metrics.P(232);
         int width = (int)(height * (_reiFace.Width / (float)_reiFace.Height));
-        var rect = new Rectangle(_header.Width - width - Metrics.P(16), Metrics.P(34), width, height);
-        using var attributes = new System.Drawing.Imaging.ImageAttributes();
-        attributes.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.82f });
-        g.DrawImage(_reiFace, rect, 0, 0, _reiFace.Width, _reiFace.Height, GraphicsUnit.Pixel, attributes);
+        var rect = new Rectangle(_header.Width - width + Metrics.P(14), Metrics.P(16), width, height);
+        g.DrawImage(_reiFace, rect);
     }
-
     private void DrawPhotoCard(Graphics g, Image? image, Rectangle rect, float angle)
     {
         if (image == null) return;
@@ -529,6 +592,25 @@ internal sealed class OverlayForm : Form
         _searchHint.Bounds = _search.Bounds;
     }
 
+    private void Search_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Enter)
+        {
+            e.SuppressKeyPress = true;
+            if (_list.Items.Count > 0 && _list.Items[0] is WordEntry first) _ = SendWordAsync(first);
+        }
+        else if (e.KeyCode == Keys.Down && _list.Items.Count > 0)
+        {
+            e.SuppressKeyPress = true;
+            _list.SelectedIndex = Math.Min(_list.Items.Count - 1, _list.SelectedIndex + 1);
+        }
+        else if (e.KeyCode == Keys.Up && _list.Items.Count > 0)
+        {
+            e.SuppressKeyPress = true;
+            _list.SelectedIndex = Math.Max(0, _list.SelectedIndex - 1);
+        }
+    }
+
     private void UpdateSearchHint()
     {
         if (_searchHint == null) return;
@@ -540,7 +622,7 @@ internal sealed class OverlayForm : Form
     private void Footer_Paint(object? sender, PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        using (var bg = new LinearGradientBrush(ClientRectangle, Theme.Shell2, Theme.Shell, LinearGradientMode.Vertical))
+        using (var bg = new LinearGradientBrush(_footer.ClientRectangle, Theme.Shell2, Theme.Shell, LinearGradientMode.Vertical))
         {
             g.FillRectangle(bg, ClientRectangle);
         }
@@ -749,6 +831,7 @@ internal sealed class OverlayForm : Form
 
         _hoverIndex = -1;
         _itemCount = items.Count;
+        if (_emptyLabel != null) _emptyLabel.Visible = items.Count == 0;
         _list.Invalidate();
         _footer.Invalidate();
         if (_list.IsHandleCreated) Native.ShowScrollBar(_list.Handle, 3, false);
@@ -787,10 +870,10 @@ internal sealed class OverlayForm : Form
         }
 
         TextRenderer.DrawText(g, entry.Word, Theme.WordFont,
-            new Rectangle(bounds.Left + Metrics.P(12), bounds.Top + Metrics.P(4), bounds.Width - Metrics.P(70), Metrics.P(18)),
+            new Rectangle(bounds.Left + Metrics.P(12), bounds.Top + Metrics.P(4), bounds.Width - Metrics.P(70), Metrics.P(22)),
             Theme.Ink, TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
         TextRenderer.DrawText(g, entry.Description, Theme.DescFont,
-            new Rectangle(bounds.Left + Metrics.P(12), bounds.Top + Metrics.P(21), bounds.Width - Metrics.P(24), Metrics.P(14)),
+            new Rectangle(bounds.Left + Metrics.P(12), bounds.Top + Metrics.P(25), bounds.Width - Metrics.P(24), Metrics.P(17)),
             Theme.Muted, TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
 
         string category = entry.Category.ToUpperInvariant();
@@ -815,7 +898,7 @@ internal sealed class OverlayForm : Form
         }
 
         int left = bounds.Left + (withNumber ? Metrics.P(46) : Metrics.P(12));
-        int right = bounds.Right - Metrics.P(6);
+        int right = bounds.Right - Metrics.P(12);
         int top = bounds.Top + Metrics.P(7);
         int wordHeight = (int)Math.Ceiling(Theme.WordFont.GetHeight());
         int descHeight = (int)Math.Ceiling(Theme.DescFont.GetHeight());
@@ -868,10 +951,58 @@ internal sealed class OverlayForm : Form
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
 
-    private void UpdateScrollThumb()
+    private bool _thumbHover;
+    private bool _thumbDragging;
+
+    private void ScrollTrack_MouseDown(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+
+        int visible = Math.Max(1, _list.ClientSize.Height / Math.Max(1, _list.ItemHeight));
+        int maxTop = Math.Max(0, _list.Items.Count - visible);
+        bool pageDown = e.Y >= _listThumb.Top + _listThumb.Height / 2;
+        _list.TopIndex = Math.Clamp(_list.TopIndex + (pageDown ? visible : -visible), 0, maxTop);
+        UpdateScrollThumb(true);
+    }
+    private int _thumbDragY;
+    private int _thumbDragTop;
+    private int _thumbTrack = 1;
+
+    private void ListThumb_MouseDown(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+
+        _thumbDragging = true;
+        _thumbDragY = Cursor.Position.Y;
+        _thumbDragTop = _list.TopIndex;
+        _thumbTrack = Math.Max(1, _list.ClientSize.Height - _listThumb.Height);
+        _listThumb.Capture = true;
+    }
+
+    private void ListThumb_MouseMove(object? sender, MouseEventArgs e)
+    {
+        if (!_thumbDragging) return;
+
+        int dy = Cursor.Position.Y - _thumbDragY;
+        int count = _list.Items.Count;
+        int visible = Math.Max(1, _list.ClientSize.Height / Math.Max(1, _list.ItemHeight));
+        int maxTop = Math.Max(0, count - visible);
+        int target = _thumbDragTop + (int)Math.Round(dy * (double)maxTop / Math.Max(1, _thumbTrack));
+        _list.TopIndex = Math.Clamp(target, 0, maxTop);
+        UpdateScrollThumb(true);
+    }
+
+    private void ListThumb_MouseUp(object? sender, MouseEventArgs e)
+    {
+        _thumbDragging = false;
+        _listThumb.Capture = false;
+        UpdateScrollThumb(true);
+    }
+
+    private void UpdateScrollThumb(bool force = false)
     {
         if (_listThumb == null || !_list.IsHandleCreated) return;
-        Native.ShowScrollBar(_list.Handle, 3, false);
+        if (_thumbDragging && !force) return;
 
         int count = _list.Items.Count;
         int itemHeight = Math.Max(1, _list.ItemHeight);
@@ -879,24 +1010,42 @@ internal sealed class OverlayForm : Form
         int visible = Math.Max(1, height / itemHeight);
         bool needed = count > visible;
 
-        _listThumb.Visible = needed;
+        if (_listThumb.Visible != needed) _listThumb.Visible = needed;
+        if (_scrollTrack.Visible != needed) _scrollTrack.Visible = needed;
         if (!needed) return;
 
-        int thumbHeight = Math.Max(Metrics.P(26), (int)(height * (double)visible / count));
+        var trackBounds = new Rectangle(_list.ClientSize.Width - Metrics.P(12), 0, Metrics.P(12), _list.ClientSize.Height);
+        if (_scrollTrack.Bounds != trackBounds) _scrollTrack.Bounds = trackBounds;
+        _scrollTrack.SendToBack();
+        _listThumb.BringToFront();
+
+        int thumbHeight = Math.Max(Metrics.P(28), (int)(height * (double)visible / count));
         int maxTop = Math.Max(0, height - thumbHeight);
         int top = count <= visible ? 0 : (int)((double)maxTop * _list.TopIndex / Math.Max(1, count - visible));
-        _listThumb.Bounds = new Rectangle(_list.ClientSize.Width - Metrics.P(5), top, Metrics.P(4), thumbHeight);
-        _listThumb.BringToFront();
+        var bounds = new Rectangle(_list.ClientSize.Width - Metrics.P(10), top, Metrics.P(9), thumbHeight);
+        if (_listThumb.Bounds != bounds) _listThumb.Bounds = bounds;
+
     }
 
     private void List_MouseMove(object? sender, MouseEventArgs e)
     {
         int index = _list.IndexFromPoint(e.Location);
-        if (index != _hoverIndex)
-        {
-            _hoverIndex = index;
-            _list.Invalidate();
-        }
+        if (index == _hoverIndex) return;
+
+        int old = _hoverIndex;
+        _hoverIndex = index;
+
+        if (old >= 0 && old < _list.Items.Count) _list.Invalidate(_list.GetItemRectangle(old));
+        if (index >= 0 && index < _list.Items.Count) _list.Invalidate(_list.GetItemRectangle(index));
+    }
+
+    private int _listMouseDownIndex = -1;
+    private Point _listMouseDownPoint;
+
+    private void List_MouseDown(object? sender, MouseEventArgs e)
+    {
+        _listMouseDownIndex = _list.IndexFromPoint(e.Location);
+        _listMouseDownPoint = e.Location;
     }
 
     private void List_MouseUp(object? sender, MouseEventArgs e)
@@ -905,6 +1054,14 @@ internal sealed class OverlayForm : Form
         if (index < 0 || index >= _list.Items.Count) return;
         if (_list.Items[index] is not WordEntry entry) return;
 
+        if (e.Button == MouseButtons.Left)
+        {
+            bool sameRow = index == _listMouseDownIndex;
+            bool still = Math.Abs(e.X - _listMouseDownPoint.X) <= Metrics.P(4) &&
+                         Math.Abs(e.Y - _listMouseDownPoint.Y) <= Metrics.P(4);
+            if (!sameRow || !still) return;
+        }
+
         if (e.Button == MouseButtons.Right)
         {
             _settings.ToggleFavorite(entry.Word);
@@ -912,7 +1069,6 @@ internal sealed class OverlayForm : Form
             RegisterFavoriteHotkeys();
             BuildCategories();
             _list.Invalidate();
-            if (_favoritesOnly) RebuildList();
             return;
         }
 
@@ -939,6 +1095,8 @@ internal sealed class OverlayForm : Form
 
     private async Task SendWordAsync(WordEntry entry)
     {
+        if (_sending) return;
+
         IntPtr target = _lastTarget;
         if (target == IntPtr.Zero || target == Handle)
         {
@@ -946,6 +1104,7 @@ internal sealed class OverlayForm : Form
             return;
         }
 
+        _sending = true;
         try
         {
             if (!Native.IsWindow(target))
@@ -978,6 +1137,10 @@ internal sealed class OverlayForm : Form
         catch (Exception ex)
         {
             SetStatus("ошибка: " + ex.Message, true);
+        }
+        finally
+        {
+            _sending = false;
         }
     }
 
@@ -1042,7 +1205,7 @@ internal sealed class OverlayForm : Form
 
     private void BuildCompactPanel()
     {
-        _compactPanel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Shell, Visible = false };
+        _compactPanel = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Shell, Visible = false };
         _compactPanel.Paint += Compact_Paint;
 
         _compactSearch = new TextBox
@@ -1065,10 +1228,15 @@ internal sealed class OverlayForm : Form
             ForeColor = Theme.Ink,
             IntegralHeight = false,
             Font = Theme.UiFont,
-            ItemHeight = Metrics.P(38),
+            ItemHeight = Metrics.P(42),
             Visible = false
         };
         _compactList.DrawItem += CompactList_DrawItem;
+        _compactList.MouseDown += (_, e) =>
+        {
+            _compactDownIndex = _compactList.IndexFromPoint(e.Location);
+            _compactDownPoint = e.Location;
+        };
         _compactList.MouseUp += CompactList_MouseUp;
         _compactList.BeforeActivation += (_, _) => RefreshTargetFromForeground();
         _compactPanel.Controls.Add(_compactList);
@@ -1131,8 +1299,12 @@ internal sealed class OverlayForm : Form
         _compactList.Height = Math.Max(0, _compactPanel.Height - Metrics.P(54) - Metrics.P(28));
     }
 
+    private bool _suppressCompactRebuild;
+
     private void UpdateCompactMatches()
     {
+        if (!_compact || _suppressCompactRebuild || _compactPanel == null) return;
+
         string query = _compactSearch.Text.Trim();
         List<WordEntry> items = new();
 
@@ -1201,11 +1373,17 @@ internal sealed class OverlayForm : Form
         }
     }
 
+    private int _compactDownIndex = -1;
+    private Point _compactDownPoint;
+
     private void CompactList_MouseUp(object? sender, MouseEventArgs e)
     {
         int index = _compactList.IndexFromPoint(e.Location);
         if (index < 0 || index >= _compactList.Items.Count) return;
         if (_compactList.Items[index] is not WordEntry entry) return;
+        if (index != _compactDownIndex) return;
+        if (Math.Abs(e.X - _compactDownPoint.X) > Metrics.P(4) ||
+            Math.Abs(e.Y - _compactDownPoint.Y) > Metrics.P(4)) return;
 
         _ = SendWordAsync(entry);
         _compactSearch.Clear();
@@ -1242,11 +1420,14 @@ internal sealed class OverlayForm : Form
         }
         else
         {
+            _suppressCompactRebuild = true;
+            _compactSearch.Clear();
+            _suppressCompactRebuild = false;
+
             _compactPanel.Visible = false;
             ShowMain();
-            MinimumSize = new Size(Metrics.P(520), Metrics.P(680));
             Bounds = _normalBounds;
-            _compactSearch.Clear();
+            MinimumSize = new Size(Metrics.P(520), Metrics.P(680));
             ForceTopMost();
             RaiseOverlay();
         }
@@ -1272,7 +1453,7 @@ internal sealed class OverlayForm : Form
 
     private void BuildSettingsPanel()
     {
-        _settingsPanel = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Shell, Visible = false };
+        _settingsPanel = new BufferedPanel { Dock = DockStyle.Fill, BackColor = Theme.Shell, Visible = false };
         _settingsPanel.Paint += Settings_Paint;
 
         _settingsBack = new Label
@@ -1284,7 +1465,7 @@ internal sealed class OverlayForm : Form
             AutoSize = true,
             Cursor = Cursors.Hand
         };
-        _settingsBack.Click += (_, _) => ShowSettings(false);
+        _settingsBack.Click += (_, _) => { ApplySettingsFromControls(); ShowSettings(false); };
 
         _setPreOpenChat = new CheckRow { Text = "Нажимать Enter перед словом (открыть чат)", BackColor = Theme.Card };
         _setTopMost = new CheckRow { Text = "Держать окно поверх всех окон", BackColor = Theme.Card };
@@ -1447,7 +1628,7 @@ internal sealed class OverlayForm : Form
             new Rectangle(Metrics.P(36), Metrics.P(490), Math.Max(Metrics.P(160), width - Metrics.P(240)), Metrics.P(64)),
             Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
 
-        if (_reiBody != null)
+        if (_reiBody != null && width >= Metrics.P(540))
         {
             int bodyHeight = Metrics.P(330);
             int bodyWidth = (int)(bodyHeight * (_reiBody.Width / (float)_reiBody.Height));
@@ -1501,7 +1682,7 @@ internal sealed class OverlayForm : Form
         }
     }
 
-    private void SaveSettingsFromControls()
+    private void ApplySettingsFromControls()
     {
         _settings.PreOpenChat = _setPreOpenChat.Checked;
         _settings.TopMost = _setTopMost.Checked;
@@ -1512,8 +1693,13 @@ internal sealed class OverlayForm : Form
         BuildCategories();
         RebuildList();
         _header.Invalidate();
-        ShowSettings(false);
         ForceTopMost();
+    }
+
+    private void SaveSettingsFromControls()
+    {
+        ApplySettingsFromControls();
+        ShowSettings(false);
     }
 
     // ================= прочее =================
@@ -1522,19 +1708,18 @@ internal sealed class OverlayForm : Form
 
     private void ForceTopMost()
     {
-        if (!_settings.TopMost || !IsHandleCreated || !Visible) return;
-        if ((Native.GetWindowLong(Handle, -20) & 0x8) != 0) return;
+        if (!IsHandleCreated || !Visible) return;
 
-        TopMost = false;
-        TopMost = true;
+        Native.SetWindowPos(
+            Handle,
+            _settings.TopMost ? Native.HWND_TOPMOST : Native.HWND_NOTOPMOST,
+            0, 0, 0, 0,
+            Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE);
     }
 
     private void RaiseOverlay()
     {
-        if (!_settings.TopMost || !IsHandleCreated || !Visible) return;
-        TopMost = false;
-        TopMost = true;
-        Native.BringWindowToTop(Handle);
+        ForceTopMost();
     }
 
     private void RegisterFavoriteHotkeys()
@@ -1547,7 +1732,7 @@ internal sealed class OverlayForm : Form
         int count = Math.Min(4, _settings.Favorites.Count);
         for (int i = 0; i < count; i++)
         {
-            Native.RegisterHotKey(Handle, HotkeyFavoriteBase + i, 0, (uint)(Native.VK_F1 + i));
+            Native.RegisterHotKey(Handle, HotkeyFavoriteBase + i, Native.MOD_NOREPEAT, (uint)(Native.VK_F1 + i));
         }
     }
 
@@ -1608,10 +1793,18 @@ internal sealed class OverlayForm : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        Native.RegisterHotKey(Handle, HotkeyToggle, 0, Native.VK_F8);
-        Native.RegisterHotKey(Handle, HotkeyCompact, 0, Native.VK_F9);
+        bool toggleOk = Native.RegisterHotKey(Handle, HotkeyToggle, Native.MOD_NOREPEAT, Native.VK_F8);
+        bool compactOk = Native.RegisterHotKey(Handle, HotkeyCompact, Native.MOD_NOREPEAT, Native.VK_F9);
+        if (!toggleOk || !compactOk)
+        {
+            SetStatus("F8/F9 заняты другой программой", true);
+        }
         RegisterFavoriteHotkeys();
         Native.RoundCorners(Handle, false);
+
+        _mouseProc = MouseHookCallback;
+        _mouseHook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, _mouseProc, IntPtr.Zero, 0);
+
         ForceTopMost();
     }
 
@@ -1620,7 +1813,35 @@ internal sealed class OverlayForm : Form
         Native.UnregisterHotKey(Handle, HotkeyToggle);
         Native.UnregisterHotKey(Handle, HotkeyCompact);
         for (int i = 0; i < 4; i++) Native.UnregisterHotKey(Handle, HotkeyFavoriteBase + i);
+        if (_mouseHook != IntPtr.Zero)
+        {
+            Native.UnhookWindowsHookEx(_mouseHook);
+            _mouseHook = IntPtr.Zero;
+        }
+
         base.OnHandleDestroyed(e);
+    }
+
+    private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
+    {
+        if (nCode >= 0 && wParam == (IntPtr)Native.WM_MOUSEWHEEL && Visible && !_compact &&
+            (_settingsPanel == null || !_settingsPanel.Visible))
+        {
+            var info = Marshal.PtrToStructure<Native.MSLLHOOKSTRUCT>(lParam);
+            Rectangle listRect = _list.RectangleToScreen(_list.ClientRectangle);
+            if (listRect.Contains(info.pt.X, info.pt.Y) && _list.Items.Count > 0)
+            {
+                int delta = (short)((info.mouseData >> 16) & 0xFFFF);
+                int lines = Math.Max(1, SystemInformation.MouseWheelScrollLines);
+                int visible = Math.Max(1, _list.ClientSize.Height / Math.Max(1, _list.ItemHeight));
+                int maxTop = Math.Max(0, _list.Items.Count - visible);
+                _list.TopIndex = Math.Clamp(_list.TopIndex - Math.Sign(delta) * lines, 0, maxTop);
+                UpdateScrollThumb(true);
+                return (IntPtr)1;
+            }
+        }
+
+        return Native.CallNextHookEx(_mouseHook, nCode, wParam, lParam);
     }
 
     protected override void WndProc(ref Message m)
@@ -1648,6 +1869,81 @@ internal sealed class OverlayForm : Form
         }
 
         base.WndProc(ref m);
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == Keys.Escape)
+        {
+            if (_settingsPanel != null && _settingsPanel.Visible)
+            {
+                ShowSettings(false);
+                return true;
+            }
+
+            if (_compact)
+            {
+                SetCompactMode(false);
+                return true;
+            }
+
+            Hide();
+            return true;
+        }
+
+        if (!_compact && (_settingsPanel == null || !_settingsPanel.Visible) &&
+            (keyData == Keys.PageDown || keyData == Keys.PageUp || keyData == Keys.Home || keyData == Keys.End))
+        {
+            int visible = Math.Max(1, _list.ClientSize.Height / Math.Max(1, _list.ItemHeight));
+            int maxTop = Math.Max(0, _list.Items.Count - visible);
+            int top = keyData switch
+            {
+                Keys.PageDown => _list.TopIndex + visible,
+                Keys.PageUp => _list.TopIndex - visible,
+                Keys.Home => 0,
+                _ => maxTop
+            };
+
+            _list.TopIndex = Math.Clamp(top, 0, maxTop);
+            UpdateScrollThumb(true);
+            return true;
+        }
+
+        if (keyData == (Keys.Control | Keys.F))
+        {
+            if (_compact)
+            {
+                _compactSearch.Focus();
+                _compactSearch.SelectAll();
+            }
+            else if (_settingsPanel == null || !_settingsPanel.Visible)
+            {
+                _search.Focus();
+                _search.SelectAll();
+            }
+
+            return true;
+        }
+
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _targetTimer.Dispose();
+            _statusTimer.Dispose();
+            _topTimer.Dispose();
+            _scrollTimer.Dispose();
+            _thumbTip.Dispose();
+            _reiFace?.Dispose();
+            _reiBody?.Dispose();
+            _cardEva?.Dispose();
+            _cardSide?.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)

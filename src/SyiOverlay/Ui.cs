@@ -33,7 +33,7 @@ internal sealed class Stepper : Control
 
     public Stepper()
     {
-        SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        SetStyle(ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
         Height = Metrics.P(26);
         Width = Metrics.P(70);
         BackColor = Theme.Paper;
@@ -83,6 +83,26 @@ internal sealed class Stepper : Control
     }
 }
 
+/// <summary>Panel с двойной буферизацией — без мерцания при перерисовке.</summary>
+internal class BufferedPanel : Panel
+{
+    public BufferedPanel()
+    {
+        DoubleBuffered = true;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+    }
+}
+
+/// <summary>TableLayoutPanel с двойной буферизацией — без мерцания при перерисовке.</summary>
+internal sealed class BufferedTableLayoutPanel : TableLayoutPanel
+{
+    public BufferedTableLayoutPanel()
+    {
+        DoubleBuffered = true;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+    }
+}
+
 /// <summary>Список без мерцания, запоминающий активное окно до клика.</summary>
 internal sealed class BufferedListBox : ListBox
 {
@@ -113,7 +133,7 @@ internal class CardHost : Panel
         DoubleBuffered = true;
         BackColor = Theme.Shell;
         Padding = new Padding(Metrics.P(10), Metrics.P(8), Metrics.P(10), Metrics.P(10));
-        SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer, true);
+        SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -166,7 +186,7 @@ internal sealed class CategoryList : Panel
     {
         DoubleBuffered = true;
         BackColor = Theme.Paper;
-        SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer, true);
+        SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
     }
 
     public void SetItems(IEnumerable<Item> items, int selected)
@@ -179,7 +199,16 @@ internal sealed class CategoryList : Panel
 
     public Item? Selected => SelectedIndex >= 0 && SelectedIndex < _items.Count ? _items[SelectedIndex] : null;
 
-    private int RowHeight => Metrics.P(28);
+    private int RowHeight
+    {
+        get
+        {
+            int available = Height - TopPad - Metrics.P(12);
+            int height = _items.Count > 0 ? available / _items.Count : Metrics.P(28);
+            return Math.Clamp(height, Metrics.P(19), Metrics.P(28));
+        }
+    }
+
     private int TopPad => Metrics.P(52);
 
     protected override void OnPaint(PaintEventArgs e)
@@ -225,7 +254,7 @@ internal sealed class CategoryList : Panel
         }
 
         TextRenderer.DrawText(g, "ИНДЕКС", Theme.DisplaySmall, new Point(Metrics.P(18), Metrics.P(12)), Theme.Ink, flags);
-        TextRenderer.DrawText(g, "索引", Theme.JapanSmall, new Point(Width - Metrics.P(52), Metrics.P(17)), Theme.Faint, flags);
+        TextRenderer.DrawText(g, "索引", Theme.JapanSmall, new Point(Width - Metrics.P(66), Metrics.P(17)), Theme.Faint, flags);
 
         using (var red = new SolidBrush(Theme.Red))
         {
@@ -295,7 +324,9 @@ internal sealed class CategoryList : Panel
             }
         }
 
-        // нижний блок: 00 / EVANGELION
+        // нижний блок: 00 / EVANGELION (только если хватает места)
+        if (Height < Metrics.P(470)) return;
+
         int baseY = Height - Metrics.P(62);
         TextRenderer.DrawText(g, "00", Theme.Display, new Point(Metrics.P(14), baseY), Color.FromArgb(105, Theme.Ink),
             TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
