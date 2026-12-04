@@ -125,6 +125,337 @@ internal sealed class BufferedListBox : ListBox
     }
 }
 
+/// <summary>Виртуальный список слов: только видимые строки и плавная пиксельная прокрутка.</summary>
+internal sealed class WordListView : Control
+{
+    private readonly List<WordEntry> _items = new();
+    private readonly System.Windows.Forms.Timer _anim = new() { Interval = 10 };
+    private float _offset;
+    private int _targetOffset;
+    private bool _draggingScroll;
+    private int _dragStartY;
+    private float _dragStartOffset;
+    private Point _downPoint;
+    private int _downIndex = -1;
+    private bool _thumbHover;
+
+    public event EventHandler? BeforeActivation;
+    public event Action<WordEntry>? WordClicked;
+    public event Action<WordEntry>? WordRightClicked;
+    public Action<Graphics, Rectangle, int, WordEntry, bool, bool>? RowPainter;
+
+    internal int RowHeight = Metrics.P(40);
+    internal int SelectedIndex = -1;
+    internal int HoverIndex { get; private set; } = -1;
+    internal IReadOnlyList<WordEntry> Items => _items;
+
+    public WordListView()
+    {
+        SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        BackColor = Theme.Card;
+        TabStop = true;
+
+        _anim.Tick += (_, _) =>
+        {
+            float diff = _targetOffset - _offset;
+            if (Math.Abs(diff) < 0.6f)
+            {
+                _offset = (float)Math.Round(_targetOffset / (double)Math.Max(1, RowHeight)) * RowHeight;
+                _targetOffset = (int)_offset;
+                _anim.Stop();
+            }
+            else
+            {
+                _offset += diff * 0.26f;
+            }
+
+            Invalidate();
+        };
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x0021 /* WM_MOUSEACTIVATE */) BeforeActivation?.Invoke(this, EventArgs.Empty);
+        base.WndProc(ref m);
+    }
+
+    internal void SetItems(IEnumerable<WordEntry> items, bool resetScroll = true)
+    {
+        _items.Clear();
+        _items.AddRange(items);
+
+        if (resetScroll)
+        {
+            _offset = 0;
+            _targetOffset = 0;
+            SelectedIndex = -1;
+        }
+        else if (SelectedIndex >= _items.Count)
+        {
+            SelectedIndex = _items.Count - 1;
+        }
+
+        Clamp();
+        _anim.Stop();
+        Invalidate();
+    }
+
+    internal void ScrollByPixels(int pixels)
+    {
+        _targetOffset = Math.Clamp(_targetOffset + pixels, 0, MaxOffset);
+        if (!_anim.Enabled) _anim.Start();
+    }
+
+    internal void Page(int direction)
+    {
+        int visible = Math.Max(1, ClientSize.Height / Math.Max(1, RowHeight));
+        ScrollByPixels(direction * visible * RowHeight);
+    }
+
+    internal void MoveSelection(int delta)
+    {
+        if (_items.Count == 0) return;
+        SelectedIndex = Math.Clamp((SelectedIndex < 0 ? 0 : SelectedIndex) + delta, 0, _items.Count - 1);
+        EnsureVisible(SelectedIndex);
+        Invalidate();
+    }
+
+    internal void GoHome()
+    {
+        _targetOffset = 0;
+        SelectedIndex = _items.Count > 0 ? 0 : -1;
+        _anim.Start();
+    }
+
+    internal void GoEnd()
+    {
+        _targetOffset = MaxOffset;
+        SelectedIndex = _items.Count - 1;
+        _anim.Start();
+    }
+
+    private int MaxOffset => Math.Max(0, _items.Count * RowHeight - ClientSize.Height);
+
+    private void Clamp()
+    {
+        _offset = Math.Clamp(_offset, 0, MaxOffset);
+        _targetOffset = Math.Clamp(_targetOffset, 0, MaxOffset);
+    }
+
+    private int IndexAt(int y) => _items.Count == 0 ? -1 : (int)((y + _offset) / Math.Max(1, RowHeight));
+
+    private void EnsureVisible(int index)
+    {
+        if (index < 0) return;
+        int top = index * RowHeight;
+        if (top < _targetOffset) _targetOffset = top;
+        else if (top + RowHeight > _targetOffset + ClientSize.Height) _targetOffset = top + RowHeight - ClientSize.Height;
+        _targetOffset = Math.Clamp(_targetOffset, 0, MaxOffset);
+        if (!_anim.Enabled) _anim.Start();
+    }
+
+    private (int Top, int Height) Thumb()
+    {
+        int visible = Math.Max(1, ClientSize.Height / Math.Max(1, RowHeight));
+        int total = Math.Max(visible, _items.Count);
+        int thumbHeight = Math.Max(Metrics.P(28), (int)((long)ClientSize.Height * visible / total));
+        int maxOffset = MaxOffset;
+        int thumbTop = maxOffset <= 0 ? 0 : (int)((long)(ClientSize.Height - thumbHeight) * Math.Clamp((int)_offset, 0, maxOffset) / maxOffset);
+        return (thumbTop, thumbHeight);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        using (var brush = new SolidBrush(Theme.Card)) g.FillRectangle(brush, ClientRectangle);
+
+        if (_items.Count == 0) return;
+
+        int rowHeight = Math.Max(1, RowHeight);
+        int first = Math.Max(0, (int)(_offset / rowHeight));
+        int y = (int)Math.Round(first * (double)rowHeight - _offset);
+
+        for (int i = first; i < _items.Count && y < ClientSize.Height; i++, y += rowHeight)
+        {
+            var row = new Rectangle(0, y, ClientSize.Width, rowHeight);
+            RowPainter?.Invoke(g, row, i, _items[i], i == SelectedIndex, i == HoverIndex);
+        }
+
+        if (MaxOffset <= 0) return;
+
+        int trackWidth = Metrics.P(12);
+        int trackX = ClientSize.Width - trackWidth;
+        using (var pen = new Pen(Theme.LineSoft))
+        {
+            g.DrawLine(pen, trackX + trackWidth / 2, 0, trackX + trackWidth / 2, ClientSize.Height);
+        }
+
+        var (thumbTop, thumbHeight) = Thumb();
+        using var thumb = new SolidBrush(_thumbHover || _draggingScroll ? Theme.RedBright : Theme.Blue);
+        g.FillRectangle(thumb, trackX + Metrics.P(4), thumbTop, Metrics.P(4), thumbHeight);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _anim.Dispose();
+        base.Dispose(disposing);
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        ScrollByPixels((int)Math.Round(-e.Delta * RowHeight * 3 / 120.0));
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        Focus();
+
+        if (e.Button == MouseButtons.Left && e.X >= ClientSize.Width - Metrics.P(12) && MaxOffset > 0)
+        {
+            var (thumbTop, thumbHeight) = Thumb();
+            if (e.Y >= thumbTop && e.Y <= thumbTop + thumbHeight)
+            {
+                _draggingScroll = true;
+                _dragStartY = e.Y;
+                _dragStartOffset = _offset;
+                Capture = true;
+                return;
+            }
+
+            Page(e.Y < thumbTop ? -1 : 1);
+            return;
+        }
+
+        _downIndex = IndexAt(e.Y);
+        _downPoint = e.Location;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+
+        if (_draggingScroll)
+        {
+            var (_, thumbHeight) = Thumb();
+            int track = Math.Max(1, ClientSize.Height - thumbHeight);
+            _offset = Math.Clamp(_dragStartOffset + (e.Y - _dragStartY) * (float)MaxOffset / track, 0, MaxOffset);
+            _targetOffset = (int)Math.Round(_offset);
+            Invalidate();
+            return;
+        }
+
+        bool overThumb = e.X >= ClientSize.Width - Metrics.P(12) && MaxOffset > 0;
+        if (overThumb != _thumbHover)
+        {
+            _thumbHover = overThumb;
+            Invalidate();
+        }
+
+        int index = IndexAt(e.Y);
+        if (index == HoverIndex) return;
+
+        int old = HoverIndex;
+        HoverIndex = index;
+        InvalidateRow(old);
+        InvalidateRow(index);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (HoverIndex < 0 && !_thumbHover) return;
+        int old = HoverIndex;
+        HoverIndex = -1;
+        _thumbHover = false;
+        InvalidateRow(old);
+        Invalidate();
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+
+        if (_draggingScroll)
+        {
+            _draggingScroll = false;
+            Capture = false;
+            Invalidate();
+            return;
+        }
+
+        int index = IndexAt(e.Y);
+        if (index < 0 || index >= _items.Count) return;
+
+        if (e.Button == MouseButtons.Right)
+        {
+            WordRightClicked?.Invoke(_items[index]);
+            return;
+        }
+
+        if (e.Button != MouseButtons.Left) return;
+        if (index != _downIndex) return;
+        if (Math.Abs(e.X - _downPoint.X) > Metrics.P(4) || Math.Abs(e.Y - _downPoint.Y) > Metrics.P(4)) return;
+
+        SelectedIndex = index;
+        Invalidate();
+        WordClicked?.Invoke(_items[index]);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+
+        switch (e.KeyCode)
+        {
+            case Keys.Down:
+                MoveSelection(1);
+                e.SuppressKeyPress = true;
+                break;
+            case Keys.Up:
+                MoveSelection(-1);
+                e.SuppressKeyPress = true;
+                break;
+            case Keys.PageDown:
+                Page(1);
+                e.SuppressKeyPress = true;
+                break;
+            case Keys.PageUp:
+                Page(-1);
+                e.SuppressKeyPress = true;
+                break;
+            case Keys.Home:
+                GoHome();
+                e.SuppressKeyPress = true;
+                break;
+            case Keys.End:
+                GoEnd();
+                e.SuppressKeyPress = true;
+                break;
+            case Keys.Enter:
+                if (SelectedIndex >= 0 && SelectedIndex < _items.Count) WordClicked?.Invoke(_items[SelectedIndex]);
+                e.SuppressKeyPress = true;
+                break;
+        }
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        Clamp();
+    }
+
+    private void InvalidateRow(int index)
+    {
+        if (index < 0 || index >= _items.Count) return;
+        int y = (int)Math.Round(index * (double)RowHeight - _offset);
+        if (y + RowHeight < 0 || y > ClientSize.Height) return;
+        Invalidate(new Rectangle(0, y, ClientSize.Width, RowHeight));
+    }
+}
+
 /// <summary>Светлая карточка со срезанными углами поверх тёмного корпуса.</summary>
 internal class CardHost : Panel
 {
@@ -332,6 +663,7 @@ internal sealed class CategoryList : Panel
             TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         Theme.DrawSpaced(g, "EVANGELION", Theme.SmallBold, Theme.Ink, Metrics.P(78), baseY + Metrics.P(26), 1.2f);
         Theme.DrawSpaced(g, "WORD INDEX", Theme.SmallFont, Theme.Faint, Metrics.P(78), baseY + Metrics.P(40), 1.1f);
+        Theme.DrawVignette(g, ClientRectangle, 55);
 
         using (var red = new SolidBrush(Theme.Red))
         {

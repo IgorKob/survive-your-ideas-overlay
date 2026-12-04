@@ -30,15 +30,13 @@ internal sealed class OverlayForm : Form
     private readonly Panel _searchPanel;
     private readonly TextBox _search;
     private Label _searchHint = null!;
-    private readonly BufferedListBox _list;
-    private readonly Panel _listThumb;
-    private readonly Panel _scrollTrack;
+    private readonly WordListView _list;
+
+
     private readonly Panel _footer;
-    private readonly System.Windows.Forms.Timer _scrollTimer = new();
-    private readonly ToolTip _thumbTip = new();
+
+
     private bool _sending;
-    private int _wheelAccum;
-    private readonly System.Windows.Forms.Timer _wheelTimer = new();
     private IntPtr _mouseHook;
     private Native.LowLevelMouseProc? _mouseProc;
     private Label _emptyLabel = null!;
@@ -196,118 +194,28 @@ internal sealed class OverlayForm : Form
 
         inner.Controls.Add(_searchPanel, 0, 0);
 
-        _list = new BufferedListBox
+        _list = new WordListView
         {
             Dock = DockStyle.Fill,
-            DrawMode = DrawMode.OwnerDrawFixed,
-            BorderStyle = BorderStyle.None,
-            BackColor = Theme.Card,
-            ForeColor = Theme.Ink,
-            IntegralHeight = false,
-            Font = Theme.UiFont,
-            ItemHeight = RowHeightPx()
+            RowHeight = RowHeightPx(),
+            TabStop = true
         };
-        _list.DrawItem += List_DrawItem;
-        _list.MouseMove += List_MouseMove;
-        _list.MouseLeave += (_, _) => { _hoverIndex = -1; _list.Invalidate(); };
-        _list.MouseDown += List_MouseDown;
-        _list.MouseUp += List_MouseUp;
-        _list.KeyDown += List_KeyDown;
         _list.BeforeActivation += (_, _) => RefreshTargetFromForeground();
+        _list.WordClicked += entry => _ = SendWordAsync(entry);
+        _list.WordRightClicked += entry => ToggleFavorite(entry);
+        _list.RowPainter = (g, bounds, index, entry, selected, hover) =>
+            DrawRow(g, bounds, index, entry, selected, hover, true);
         inner.Controls.Add(_list, 0, 1);
-
-        _scrollTrack = new Panel
-        {
-            Width = Metrics.P(12),
-            Height = Metrics.P(30),
-            Visible = false,
-            BackColor = Theme.Card,
-            Cursor = Cursors.Hand
-        };
-        _scrollTrack.Paint += (_, e) =>
-        {
-            using var pen = new Pen(Theme.LineSoft);
-            e.Graphics.DrawLine(pen, _scrollTrack.Width / 2, 0, _scrollTrack.Width / 2, _scrollTrack.Height);
-        };
-        _scrollTrack.MouseDown += ScrollTrack_MouseDown;
-        _list.Controls.Add(_scrollTrack);
-
-        _listThumb = new Panel
-        {
-            Width = Metrics.P(7),
-            Height = Metrics.P(30),
-            Visible = false,
-            BackColor = Theme.Card,
-            Cursor = Cursors.SizeNS
-        };
-        _listThumb.Paint += (_, e) =>
-        {
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            using var brush = new SolidBrush(_thumbHover ? Theme.RedBright : Theme.Blue);
-            using var path = new GraphicsPath();
-            int radius = Metrics.P(2);
-            Rectangle r = new(0, 0, _listThumb.Width - 1, _listThumb.Height - 1);
-            path.AddArc(r.Left, r.Top, radius * 2, radius * 2, 180, 90);
-            path.AddArc(r.Right - radius * 2, r.Top, radius * 2, radius * 2, 270, 90);
-            path.AddArc(r.Right - radius * 2, r.Bottom - radius * 2, radius * 2, radius * 2, 0, 90);
-            path.AddArc(r.Left, r.Bottom - radius * 2, radius * 2, radius * 2, 90, 90);
-            path.CloseFigure();
-            e.Graphics.FillPath(brush, path);
-        };
-        _listThumb.MouseEnter += (_, _) => { _thumbHover = true; _listThumb.Invalidate(); };
-        _listThumb.MouseLeave += (_, _) => { _thumbHover = false; _listThumb.Invalidate(); };
-        _thumbTip.SetToolTip(_listThumb, "Потяните, чтобы прокрутить список");
-        _listThumb.MouseDown += ListThumb_MouseDown;
-        _listThumb.MouseMove += ListThumb_MouseMove;
-        _listThumb.MouseUp += ListThumb_MouseUp;
-        _list.Controls.Add(_listThumb);
-        _listThumb.BringToFront();
-        _list.HandleCreated += (_, _) =>
-        {
-            Native.ShowScrollBar(_list.Handle, 3, false);
-            UpdateScrollThumb();
-        };
-        _list.Resize += (_, _) =>
-        {
-            if (_list.IsHandleCreated) Native.ShowScrollBar(_list.Handle, 3, false);
-            UpdateScrollThumb();
-        };
-        _list.MouseWheel += (_, e) => { _wheelAccum += e.Delta; if (!_wheelTimer.Enabled) _wheelTimer.Start(); };
-        
-        
-
-        _wheelTimer.Interval = 45;
-        _wheelTimer.Tick += (_, _) =>
-        {
-            _wheelTimer.Stop();
-            if (_wheelAccum == 0) return;
-
-            int steps = Math.Clamp(_wheelAccum / 120, -5, 5);
-            if (steps == 0) steps = Math.Sign(_wheelAccum);
-            _wheelAccum = 0;
-
-            int visible = Math.Max(1, _list.ClientSize.Height / Math.Max(1, _list.ItemHeight));
-            int maxTop = Math.Max(0, _list.Items.Count - visible);
-            _list.TopIndex = Math.Clamp(_list.TopIndex - steps * 3, 0, maxTop);
-            UpdateScrollThumb(true);
-        };
-
-        _scrollTimer.Interval = 250;
-        _scrollTimer.Tick += (_, _) => UpdateScrollThumb();
-        _scrollTimer.Start();
 
         inner.Resize += (_, _) =>
         {
             int searchHeight = Metrics.P(58);
             int raw = Math.Max(0, inner.ClientSize.Height - searchHeight);
-            int pad = raw % Math.Max(1, _list.ItemHeight);
+            int pad = raw % Math.Max(1, _list.RowHeight);
             var desired = new Padding(0, 0, 0, pad);
             if (inner.Padding == desired) return;
             inner.Padding = desired;
-            if (_list.IsHandleCreated) Native.ShowScrollBar(_list.Handle, 3, false);
-            UpdateScrollThumb();
         };
-
         _listCard.Controls.Add(inner);
 
         _emptyLabel = new Label
@@ -681,6 +589,7 @@ internal sealed class OverlayForm : Form
             TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
         DrawCaution(g, new Point(0, _footer.Height - 10));
+        Theme.DrawVignette(g, ClientRectangle, 80);
     }
 
     private static void DrawCaution(Graphics g, Point origin)
@@ -813,36 +722,13 @@ internal sealed class OverlayForm : Form
 
         List<WordEntry> items = query.ToList();
 
-        _list.BeginUpdate();
-        try
-        {
-            _list.Items.Clear();
-            foreach (WordEntry entry in items) _list.Items.Add(entry);
-        }
-        finally
-        {
-            _list.EndUpdate();
-        }
-
-        _hoverIndex = -1;
+        _list.SetItems(items);
         _itemCount = items.Count;
         if (_emptyLabel != null) _emptyLabel.Visible = items.Count == 0;
-        _list.Invalidate();
         _footer.Invalidate();
-        if (_list.IsHandleCreated) Native.ShowScrollBar(_list.Handle, 3, false);
-        UpdateScrollThumb();
     }
 
     private int _itemCount;
-
-    private void List_DrawItem(object? sender, DrawItemEventArgs e)
-    {
-        if (e.Index < 0 || e.Index >= _list.Items.Count) return;
-        if (_list.Items[e.Index] is not WordEntry entry) return;
-
-        bool selected = (e.State & DrawItemState.Selected) != 0;
-        DrawRow(e.Graphics, e.Bounds, e.Index, entry, selected, e.Index == _hoverIndex, true);
-    }
 
     private void CompactList_DrawItem(object? sender, DrawItemEventArgs e)
     {
@@ -949,148 +835,17 @@ internal sealed class OverlayForm : Form
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
 
-    private bool _thumbHover;
-    private bool _thumbDragging;
 
-    private void ScrollTrack_MouseDown(object? sender, MouseEventArgs e)
+
+
+    private void ToggleFavorite(WordEntry entry)
     {
-        if (e.Button != MouseButtons.Left) return;
-
-        int visible = Math.Max(1, _list.ClientSize.Height / Math.Max(1, _list.ItemHeight));
-        int maxTop = Math.Max(0, _list.Items.Count - visible);
-        bool pageDown = e.Y >= _listThumb.Top + _listThumb.Height / 2;
-        _list.TopIndex = Math.Clamp(_list.TopIndex + (pageDown ? visible : -visible), 0, maxTop);
-        UpdateScrollThumb(true);
+        _settings.ToggleFavorite(entry.Word);
+        SaveSettings();
+        RegisterFavoriteHotkeys();
+        BuildCategories();
+        _list.Invalidate();
     }
-    private int _thumbDragY;
-    private int _thumbDragTop;
-    private int _thumbTrack = 1;
-
-    private void ListThumb_MouseDown(object? sender, MouseEventArgs e)
-    {
-        if (e.Button != MouseButtons.Left) return;
-
-        _thumbDragging = true;
-        _thumbDragY = Cursor.Position.Y;
-        _thumbDragTop = _list.TopIndex;
-        _thumbTrack = Math.Max(1, _list.ClientSize.Height - _listThumb.Height);
-        _listThumb.Capture = true;
-    }
-
-    private void ListThumb_MouseMove(object? sender, MouseEventArgs e)
-    {
-        if (!_thumbDragging) return;
-
-        int dy = Cursor.Position.Y - _thumbDragY;
-        int count = _list.Items.Count;
-        int visible = Math.Max(1, _list.ClientSize.Height / Math.Max(1, _list.ItemHeight));
-        int maxTop = Math.Max(0, count - visible);
-        int target = _thumbDragTop + (int)Math.Round(dy * (double)maxTop / Math.Max(1, _thumbTrack));
-        _list.TopIndex = Math.Clamp(target, 0, maxTop);
-        UpdateScrollThumb(true);
-    }
-
-    private void ListThumb_MouseUp(object? sender, MouseEventArgs e)
-    {
-        _thumbDragging = false;
-        _listThumb.Capture = false;
-        UpdateScrollThumb(true);
-    }
-
-    private void UpdateScrollThumb(bool force = false)
-    {
-        if (_listThumb == null || !_list.IsHandleCreated) return;
-        if (_thumbDragging && !force) return;
-
-        int count = _list.Items.Count;
-        int itemHeight = Math.Max(1, _list.ItemHeight);
-        int height = _list.ClientSize.Height;
-        int visible = Math.Max(1, height / itemHeight);
-        bool needed = count > visible;
-
-        if (_listThumb.Visible != needed) _listThumb.Visible = needed;
-        if (_scrollTrack.Visible != needed) _scrollTrack.Visible = needed;
-        if (!needed) return;
-
-        var trackBounds = new Rectangle(_list.ClientSize.Width - Metrics.P(12), 0, Metrics.P(12), _list.ClientSize.Height);
-        if (_scrollTrack.Bounds != trackBounds) _scrollTrack.Bounds = trackBounds;
-        _scrollTrack.SendToBack();
-        _listThumb.BringToFront();
-
-        int thumbHeight = Math.Max(Metrics.P(28), (int)(height * (double)visible / count));
-        int maxTop = Math.Max(0, height - thumbHeight);
-        int top = count <= visible ? 0 : (int)((double)maxTop * _list.TopIndex / Math.Max(1, count - visible));
-        var bounds = new Rectangle(_list.ClientSize.Width - Metrics.P(10), top, Metrics.P(9), thumbHeight);
-        if (_listThumb.Bounds != bounds) _listThumb.Bounds = bounds;
-
-    }
-
-    private void List_MouseMove(object? sender, MouseEventArgs e)
-    {
-        int index = _list.IndexFromPoint(e.Location);
-        if (index == _hoverIndex) return;
-
-        int old = _hoverIndex;
-        _hoverIndex = index;
-
-        if (old >= 0 && old < _list.Items.Count) _list.Invalidate(_list.GetItemRectangle(old));
-        if (index >= 0 && index < _list.Items.Count) _list.Invalidate(_list.GetItemRectangle(index));
-    }
-
-    private int _listMouseDownIndex = -1;
-    private Point _listMouseDownPoint;
-
-    private void List_MouseDown(object? sender, MouseEventArgs e)
-    {
-        _listMouseDownIndex = _list.IndexFromPoint(e.Location);
-        _listMouseDownPoint = e.Location;
-    }
-
-    private void List_MouseUp(object? sender, MouseEventArgs e)
-    {
-        int index = _list.IndexFromPoint(e.Location);
-        if (index < 0 || index >= _list.Items.Count) return;
-        if (_list.Items[index] is not WordEntry entry) return;
-
-        if (e.Button == MouseButtons.Left)
-        {
-            bool sameRow = index == _listMouseDownIndex;
-            bool still = Math.Abs(e.X - _listMouseDownPoint.X) <= Metrics.P(4) &&
-                         Math.Abs(e.Y - _listMouseDownPoint.Y) <= Metrics.P(4);
-            if (!sameRow || !still) return;
-        }
-
-        if (e.Button == MouseButtons.Right)
-        {
-            _settings.ToggleFavorite(entry.Word);
-            SaveSettings();
-            RegisterFavoriteHotkeys();
-            BuildCategories();
-            _list.Invalidate();
-            return;
-        }
-
-        if (e.Button == MouseButtons.Left)
-        {
-            _ = SendWordAsync(entry);
-        }
-    }
-
-    private void List_KeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.KeyCode == Keys.Enter && _list.SelectedItem is WordEntry entry)
-        {
-            e.SuppressKeyPress = true;
-            _ = SendWordAsync(entry);
-        }
-        else if (e.KeyCode == Keys.Escape)
-        {
-            Hide();
-        }
-    }
-
-    // ================= отправка =================
-
     private async Task SendWordAsync(WordEntry entry)
     {
         if (_sending) return;
@@ -1626,6 +1381,8 @@ internal sealed class OverlayForm : Form
             new Rectangle(Metrics.P(36), Metrics.P(490), Math.Max(Metrics.P(160), width - Metrics.P(240)), Metrics.P(64)),
             Theme.Muted, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
 
+        Theme.DrawVignette(g, ClientRectangle, 55);
+
         if (_reiBody != null && width >= Metrics.P(540))
         {
             int bodyHeight = Metrics.P(330);
@@ -1830,8 +1587,7 @@ internal sealed class OverlayForm : Form
             if (listRect.Contains(info.pt.X, info.pt.Y) && _list.Items.Count > 0)
             {
                 int delta = (short)((info.mouseData >> 16) & 0xFFFF);
-                _wheelAccum += delta;
-                if (!_wheelTimer.Enabled) _wheelTimer.Start();
+                _list.ScrollByPixels((int)Math.Round(-delta * _list.RowHeight * 3 / 120.0));
                 return (IntPtr)1;
             }
         }
@@ -1889,18 +1645,10 @@ internal sealed class OverlayForm : Form
         if (!_compact && (_settingsPanel == null || !_settingsPanel.Visible) &&
             (keyData == Keys.PageDown || keyData == Keys.PageUp || keyData == Keys.Home || keyData == Keys.End))
         {
-            int visible = Math.Max(1, _list.ClientSize.Height / Math.Max(1, _list.ItemHeight));
-            int maxTop = Math.Max(0, _list.Items.Count - visible);
-            int top = keyData switch
-            {
-                Keys.PageDown => _list.TopIndex + visible,
-                Keys.PageUp => _list.TopIndex - visible,
-                Keys.Home => 0,
-                _ => maxTop
-            };
-
-            _list.TopIndex = Math.Clamp(top, 0, maxTop);
-            UpdateScrollThumb(true);
+            if (keyData == Keys.PageDown) _list.Page(1);
+            else if (keyData == Keys.PageUp) _list.Page(-1);
+            else if (keyData == Keys.Home) _list.GoHome();
+            else _list.GoEnd();
             return true;
         }
 
@@ -1930,9 +1678,9 @@ internal sealed class OverlayForm : Form
             _targetTimer.Dispose();
             _statusTimer.Dispose();
             _topTimer.Dispose();
-            _scrollTimer.Dispose();
-            _wheelTimer.Dispose();
-            _thumbTip.Dispose();
+
+
+
             _reiFace?.Dispose();
             _reiBody?.Dispose();
             _cardEva?.Dispose();
