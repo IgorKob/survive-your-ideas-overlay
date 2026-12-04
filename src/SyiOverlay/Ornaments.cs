@@ -241,6 +241,21 @@ internal static class Ornaments
         g.DrawLine(pen, rect.Right, rect.Bottom, rect.Right, rect.Bottom - s);
     }
 
+    /// <summary>Уголковые скобки карточки — 8 коротких линий.</summary>
+    public static void DrawBrackets(Graphics g, Rectangle rect, Color color, int length)
+    {
+        using var pen = new Pen(color);
+        int l = length;
+        g.DrawLine(pen, rect.Left, rect.Top, rect.Left + l, rect.Top);
+        g.DrawLine(pen, rect.Left, rect.Top, rect.Left, rect.Top + l);
+        g.DrawLine(pen, rect.Right, rect.Top, rect.Right - l, rect.Top);
+        g.DrawLine(pen, rect.Right, rect.Top, rect.Right, rect.Top + l);
+        g.DrawLine(pen, rect.Left, rect.Bottom, rect.Left + l, rect.Bottom);
+        g.DrawLine(pen, rect.Left, rect.Bottom, rect.Left, rect.Bottom - l);
+        g.DrawLine(pen, rect.Right, rect.Bottom, rect.Right - l, rect.Bottom);
+        g.DrawLine(pen, rect.Right, rect.Bottom, rect.Right, rect.Bottom - l);
+    }
+
     /// <summary>Полутоновая сетка точек (очень тихая).</summary>
     public static void DrawHalftone(Graphics g, Rectangle rect, Color color, int step, int dot)
     {

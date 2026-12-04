@@ -14,8 +14,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Assets\rei_face.png" LogicalName="SyiOverlay.rei_face.png" />
-    <EmbeddedResource Include="Assets\rei_figure.png" LogicalName="SyiOverlay.rei_figure.png" />
+    <EmbeddedResource Include="Assets\rei_face_white.png" LogicalName="SyiOverlay.rei_face_white.png" />
+    <EmbeddedResource Include="Assets\rei_body_ink.png" LogicalName="SyiOverlay.rei_body_ink.png" />
+    <EmbeddedResource Include="Assets\card_eva.png" LogicalName="SyiOverlay.card_eva.png" />
+    <EmbeddedResource Include="Assets\card_side.png" LogicalName="SyiOverlay.card_side.png" />
   </ItemGroup>
 
 </Project>

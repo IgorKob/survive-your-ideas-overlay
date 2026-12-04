@@ -105,6 +105,45 @@ internal sealed class BufferedListBox : ListBox
     }
 }
 
+/// <summary>Светлая карточка со срезанными углами поверх тёмного корпуса.</summary>
+internal class CardHost : Panel
+{
+    public CardHost()
+    {
+        DoubleBuffered = true;
+        BackColor = Theme.Shell;
+        Padding = new Padding(Metrics.P(10), Metrics.P(8), Metrics.P(10), Metrics.P(10));
+        SetStyle(ControlStyles.ResizeRedraw | ControlStyles.OptimizedDoubleBuffer, true);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        Graphics g = e.Graphics;
+        g.Clear(Theme.Shell);
+
+        var rect = new Rectangle(0, 0, Width - 1, Height - 1);
+        using var path = Theme.CardPath(rect, Metrics.P(10));
+        using (var fill = new SolidBrush(Theme.Card))
+        {
+            g.FillPath(fill, path);
+        }
+
+        using (var pen = new Pen(Theme.Ink, 1.4f))
+        {
+            g.DrawPath(pen, path);
+        }
+
+        using (var accent = new Pen(Theme.Red, 2f))
+        {
+            g.DrawLine(accent, rect.Right - Metrics.P(42), rect.Top + 1, rect.Right - Metrics.P(3), rect.Top + 1);
+            g.DrawLine(accent, rect.Right - Metrics.P(3), rect.Top + 1, rect.Right - Metrics.P(3), rect.Top + Metrics.P(9));
+        }
+
+        Ornaments.DrawBrackets(g, new Rectangle(Metrics.P(4), Metrics.P(4), Width - Metrics.P(8), Height - Metrics.P(8)),
+            Color.FromArgb(150, Theme.Line), Metrics.P(12));
+    }
+}
+
 /// <summary>Нумерованный индекс категорий в духе содержания артбука.</summary>
 internal sealed class CategoryList : Panel
 {
@@ -140,33 +179,68 @@ internal sealed class CategoryList : Panel
 
     public Item? Selected => SelectedIndex >= 0 && SelectedIndex < _items.Count ? _items[SelectedIndex] : null;
 
-    private int RowHeight => Metrics.P(33);
-    private int TopPad => Metrics.P(36);
+    private int RowHeight => Metrics.P(28);
+    private int TopPad => Metrics.P(52);
 
     protected override void OnPaint(PaintEventArgs e)
     {
         Graphics g = e.Graphics;
-        using (var paper = new SolidBrush(Theme.Paper))
+        g.Clear(Theme.Shell);
+
+        var card = new Rectangle(0, 0, Width - 1, Height - 1);
+        using (var path = Theme.CardPath(card, Metrics.P(10)))
         {
-            g.FillRectangle(paper, ClientRectangle);
+            using var fill = new SolidBrush(Theme.Card);
+            g.FillPath(fill, path);
+            using var pen = new Pen(Theme.Ink, 1.4f);
+            g.DrawPath(pen, path);
         }
 
-        using (var edge = new Pen(Theme.LineSoft))
+        using (var accent = new Pen(Theme.Red, 2f))
         {
-            g.DrawLine(edge, Width - 1, 0, Width - 1, Height);
+            g.DrawLine(accent, card.Right - Metrics.P(42), card.Top + 1, card.Right - Metrics.P(3), card.Top + 1);
+            g.DrawLine(accent, card.Right - Metrics.P(3), card.Top + 1, card.Right - Metrics.P(3), card.Top + Metrics.P(9));
         }
-
-        Theme.DrawSpaced(g, "ИНДЕКС", Theme.SmallBold, Theme.Faint, Metrics.P(16), Metrics.P(14), 2f);
-        Ornaments.DrawDottedRule(g, Metrics.P(16), Width - Metrics.P(16), Metrics.P(30), Theme.Line);
 
         const TextFormatFlags flags = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
+
+        // таб «ИНДЕКС» со срезанным правым торцом
+        var tab = new[]
+        {
+            new Point(Metrics.P(10), Metrics.P(8)),
+            new Point(Width - Metrics.P(38), Metrics.P(8)),
+            new Point(Width - Metrics.P(10), Metrics.P(26)),
+            new Point(Width - Metrics.P(10), Metrics.P(46)),
+            new Point(Metrics.P(10), Metrics.P(46))
+        };
+
+        using (var tabFill = new SolidBrush(Theme.CardHeader))
+        {
+            g.FillPolygon(tabFill, tab);
+        }
+
+        using (var tabPen = new Pen(Theme.Line))
+        {
+            g.DrawPolygon(tabPen, tab);
+        }
+
+        TextRenderer.DrawText(g, "ИНДЕКС", Theme.DisplaySmall, new Point(Metrics.P(18), Metrics.P(12)), Theme.Ink, flags);
+        TextRenderer.DrawText(g, "索引", Theme.JapanSmall, new Point(Width - Metrics.P(52), Metrics.P(17)), Theme.Faint, flags);
+
+        using (var red = new SolidBrush(Theme.Red))
+        {
+            g.FillRectangle(red, Metrics.P(18), Metrics.P(39), Metrics.P(58), Metrics.P(2));
+        }
+
+        Ornaments.DrawBrackets(g, new Rectangle(Metrics.P(4), Metrics.P(4), Width - Metrics.P(8), Height - Metrics.P(8)),
+            Color.FromArgb(130, Theme.Line), Metrics.P(12));
 
         int number = 0;
         for (int i = 0; i < _items.Count; i++)
         {
             Item item = _items[i];
             int y = TopPad + i * RowHeight;
-            var row = new Rectangle(0, y, Width - 1, RowHeight);
+            var row = new Rectangle(Metrics.P(8), y, Width - Metrics.P(16), RowHeight);
             bool active = i == SelectedIndex;
             bool hover = i == _hover;
 
@@ -175,7 +249,7 @@ internal sealed class CategoryList : Panel
                 using var brush = new SolidBrush(Theme.Selection);
                 g.FillRectangle(brush, row);
                 using var accent = new SolidBrush(Theme.Red);
-                g.FillRectangle(accent, 0, y, Metrics.P(2), RowHeight);
+                g.FillRectangle(accent, row.Left, y, Metrics.P(3), RowHeight);
             }
             else if (hover)
             {
@@ -183,34 +257,32 @@ internal sealed class CategoryList : Panel
                 g.FillRectangle(brush, row);
             }
 
-            string label;
             if (item.Favorites)
             {
-                Ornaments.DrawIcon(g, IconKind.Star, new Rectangle(Metrics.P(22), y + Metrics.P(10), Metrics.P(12), Metrics.P(12)),
+                Ornaments.DrawIcon(g, IconKind.Star, new Rectangle(Metrics.P(22), y + Metrics.P(8), Metrics.P(12), Metrics.P(12)),
                     active ? Theme.Red : Theme.Muted, 1f);
-                label = "ИЗБРАННОЕ";
-                TextRenderer.DrawText(g, label, active ? Theme.SmallBold : Theme.SmallFont,
-                    new Point(Metrics.P(44), y + Metrics.P(9)), active ? Theme.Ink : Theme.Muted, flags);
+                TextRenderer.DrawText(g, "ИЗБРАННОЕ", active ? Theme.SmallBold : Theme.SmallFont,
+                    new Point(Metrics.P(44), y + Metrics.P(7)), active ? Theme.Ink : Theme.Muted, flags);
             }
             else
             {
                 number++;
                 TextRenderer.DrawText(g, number.ToString("00"), Theme.Mono,
-                    new Point(Metrics.P(20), y + Metrics.P(10)), active ? Theme.Red : Theme.Faint, flags);
-                Ornaments.DrawIcon(g, item.Icon, new Rectangle(Metrics.P(42), y + Metrics.P(10), Metrics.P(12), Metrics.P(12)),
+                    new Point(Metrics.P(20), y + Metrics.P(8)), active ? Theme.Red : Theme.Faint, flags);
+                Ornaments.DrawIcon(g, item.Icon, new Rectangle(Metrics.P(42), y + Metrics.P(8), Metrics.P(11), Metrics.P(11)),
                     active ? Theme.Red : Theme.Muted, 1f);
-                label = item.Label;
-                TextRenderer.DrawText(g, label, active ? Theme.SmallBold : Theme.SmallFont,
-                    new Point(Metrics.P(62), y + Metrics.P(9)), active ? Theme.Ink : Theme.Muted, flags);
+                TextRenderer.DrawText(g, item.Label, active ? Theme.SmallBold : Theme.SmallFont,
+                    new Point(Metrics.P(60), y + Metrics.P(7)), active ? Theme.Ink : Theme.Muted, flags);
             }
 
             string count = item.Count.ToString();
             int countWidth = TextRenderer.MeasureText(g, count, Theme.Mono, Size.Empty, flags).Width;
-            int countX = Width - Metrics.P(12) - countWidth;
-            TextRenderer.DrawText(g, count, Theme.Mono, new Point(countX, y + Metrics.P(10)),
+            int countX = Width - Metrics.P(16) - countWidth;
+            TextRenderer.DrawText(g, count, Theme.Mono, new Point(countX, y + Metrics.P(8)),
                 active ? Theme.Ink : Theme.Faint, flags);
 
-            int labelX = item.Favorites ? Metrics.P(44) : Metrics.P(62);
+            int labelX = item.Favorites ? Metrics.P(44) : Metrics.P(60);
+            string label = item.Favorites ? "ИЗБРАННОЕ" : item.Label;
             int labelWidth = TextRenderer.MeasureText(g, label, active ? Theme.SmallBold : Theme.SmallFont, Size.Empty, flags).Width;
             int dotsStart = labelX + labelWidth + Metrics.P(5);
             int dotsEnd = countX - Metrics.P(5);
@@ -219,16 +291,30 @@ internal sealed class CategoryList : Panel
             using var dot = new SolidBrush(active ? Theme.Muted : Theme.Line);
             for (int x = dotsStart; x < dotsEnd; x += Metrics.P(4))
             {
-                g.FillRectangle(dot, x, y + Metrics.P(18), Math.Max(1, Metrics.P(1)), Math.Max(1, Metrics.P(1)));
+                g.FillRectangle(dot, x, y + Metrics.P(15), Math.Max(1, Metrics.P(1)), Math.Max(1, Metrics.P(1)));
             }
         }
 
-        if (_items.Count == 0) return;
+        // нижний блок: 00 / EVANGELION
+        int baseY = Height - Metrics.P(62);
+        TextRenderer.DrawText(g, "00", Theme.Display, new Point(Metrics.P(14), baseY), Color.FromArgb(105, Theme.Ink),
+            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
+        Theme.DrawSpaced(g, "EVANGELION", Theme.SmallBold, Theme.Ink, Metrics.P(78), baseY + Metrics.P(26), 1.2f);
+        Theme.DrawSpaced(g, "WORD INDEX", Theme.SmallFont, Theme.Faint, Metrics.P(78), baseY + Metrics.P(40), 1.1f);
 
-        int categories = Math.Max(0, _items.Count - 2);
-        Ornaments.DrawDottedRule(g, Metrics.P(16), Width - Metrics.P(16), Height - Metrics.P(34), Theme.Line);
-        Theme.DrawSpaced(g, $"{categories} КАТЕГОРИЙ", Theme.SmallFont, Theme.Faint,
-            Metrics.P(16), Height - Metrics.P(26), 1.2f);
+        using (var red = new SolidBrush(Theme.Red))
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                g.FillPolygon(red, new[]
+                {
+                    new Point(Metrics.P(16) + i * Metrics.P(6), baseY + Metrics.P(44)),
+                    new Point(Metrics.P(20) + i * Metrics.P(6), baseY + Metrics.P(44)),
+                    new Point(Metrics.P(16) + i * Metrics.P(6), baseY + Metrics.P(54)),
+                    new Point(Metrics.P(12) + i * Metrics.P(6), baseY + Metrics.P(54))
+                });
+            }
+        }
     }
 
     protected override void OnMouseMove(MouseEventArgs e)

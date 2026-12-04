@@ -26,6 +26,9 @@ internal static class Native
     public static extern bool BringWindowToTop(IntPtr hWnd);
 
     [DllImport("user32.dll")]
+    public static extern bool ShowScrollBar(IntPtr hWnd, int bar, bool show);
+
+    [DllImport("user32.dll")]
     public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
 
     [DllImport("kernel32.dll")]

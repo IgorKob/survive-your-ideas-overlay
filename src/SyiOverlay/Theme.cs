@@ -1,27 +1,32 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
-using System.Drawing.Text;
 using System.Windows.Forms;
 
 namespace SyiOverlay;
 
 internal static class Theme
 {
-    // бумага артбука
-    public static readonly Color Bg = Color.FromArgb(246, 243, 238);
-    public static readonly Color Paper = Color.FromArgb(246, 243, 238);
-    public static readonly Color Ink = Color.FromArgb(26, 22, 19);
-    public static readonly Color Muted = Color.FromArgb(107, 101, 91);
-    public static readonly Color Faint = Color.FromArgb(163, 157, 148);
-    public static readonly Color Line = Color.FromArgb(214, 208, 200);
-    public static readonly Color LineSoft = Color.FromArgb(231, 226, 219);
-    public static readonly Color Red = Color.FromArgb(163, 30, 43);
-    public static readonly Color RedSoft = Color.FromArgb(198, 84, 94);
-    public static readonly Color Plum = Color.FromArgb(107, 90, 144);
-    public static readonly Color Selection = Color.FromArgb(239, 232, 222);
-    public static readonly Color Hover = Color.FromArgb(248, 244, 238);
-    public static readonly Color White = Color.FromArgb(255, 255, 255);
+    // NERV-терминал: тёмный корпус, светлые карточки, красный акцент
+    public static readonly Color Shell = Color.FromArgb(15, 23, 38);
+    public static readonly Color Shell2 = Color.FromArgb(23, 36, 58);
+    public static readonly Color Card = Color.FromArgb(216, 221, 234);
+    public static readonly Color Paper = Card;
+    public static readonly Color Bg = Shell;
+    public static readonly Color CardHeader = Color.FromArgb(198, 205, 222);
+    public static readonly Color Ink = Color.FromArgb(11, 18, 32);
+    public static readonly Color Muted = Color.FromArgb(76, 88, 116);
+    public static readonly Color Faint = Color.FromArgb(125, 136, 166);
+    public static readonly Color Line = Color.FromArgb(152, 162, 190);
+    public static readonly Color LineSoft = Color.FromArgb(185, 193, 212);
+    public static readonly Color Red = Color.FromArgb(176, 27, 42);
+    public static readonly Color RedBright = Color.FromArgb(214, 44, 60);
+    public static readonly Color White = Color.FromArgb(244, 246, 252);
+    public static readonly Color ShellMuted = Color.FromArgb(147, 160, 189);
+    public static readonly Color ShellLine = Color.FromArgb(58, 76, 108);
+    public static readonly Color Blue = Color.FromArgb(71, 99, 155);
+    public static readonly Color Selection = Color.FromArgb(171, 177, 206);
+    public static readonly Color Hover = Color.FromArgb(228, 232, 241);
 
     private static Font MakeFont(string family, float size, FontStyle style)
     {
@@ -43,17 +48,20 @@ internal static class Theme
         return new Font("Segoe UI", size, style);
     }
 
-    public static readonly Font Display = MakeFont("Bahnschrift Condensed", 27f, FontStyle.Bold);
-    public static readonly Font DisplaySmall = MakeFont("Bahnschrift Condensed", 15f, FontStyle.Bold);
-    public static readonly Font WordFont = MakeFont("Segoe UI Semibold", 10.25f, FontStyle.Regular);
-    public static readonly Font DescFont = MakeFont("Segoe UI", 8.25f, FontStyle.Regular);
+    public static readonly Font Display = MakeFont("Bahnschrift Condensed", 28f, FontStyle.Bold);
+    public static readonly Font DisplaySmall = MakeFont("Bahnschrift Condensed", 16f, FontStyle.Bold);
+    public static readonly Font WordFont = MakeFont("Segoe UI Semibold", 11.25f, FontStyle.Regular);
+    public static readonly Font DescFont = MakeFont("Segoe UI", 8.5f, FontStyle.Regular);
     public static readonly Font UiFont = MakeFont("Segoe UI", 9f, FontStyle.Regular);
     public static readonly Font SmallFont = MakeFont("Segoe UI", 7.75f, FontStyle.Regular);
     public static readonly Font SmallBold = MakeFont("Segoe UI", 7.75f, FontStyle.Bold);
     public static readonly Font Mono = MakeFont("Consolas", 7.75f, FontStyle.Regular);
     public static readonly Font StarFont = MakeFont("Segoe UI", 10f, FontStyle.Regular);
+    public static readonly Font Japan = MakeFont("Yu Gothic UI", 8.25f, FontStyle.Regular);
+    public static readonly Font JapanSmall = MakeFont("Yu Gothic UI", 6.5f, FontStyle.Regular);
+    public static readonly Font Tiny = MakeFont("Segoe UI", 5.5f, FontStyle.Regular);
 
-    /// <summary>Текст с разрядкой — «печатная» типографика артбука.</summary>
+    /// <summary>Текст с разрядкой — «печатная» типографика.</summary>
     public static void DrawSpaced(Graphics g, string text, Font font, Color color, int x, int y, float spacing)
     {
         float cursor = x;
@@ -78,26 +86,42 @@ internal static class Theme
         return (int)Math.Max(0, width - spacing);
     }
 
-    /// <summary>Едва заметная бумажная текстура (тайл).</summary>
-    public static Bitmap PaperTexture()
+    /// <summary>Тёмная «шумная» подложка корпуса.</summary>
+    public static Bitmap ShellTexture()
     {
-        var random = new Random(17);
-        var bmp = new Bitmap(160, 160);
+        var random = new Random(23);
+        var bmp = new Bitmap(200, 200);
         using (Graphics g = Graphics.FromImage(bmp))
         {
             g.Clear(Color.Transparent);
-            for (int i = 0; i < 2200; i++)
+            for (int i = 0; i < 3000; i++)
             {
-                int x = random.Next(160);
-                int y = random.Next(160);
-                int alpha = random.Next(4, 13);
-                Color color = random.Next(2) == 0
-                    ? Color.FromArgb(alpha, 120, 100, 80)
-                    : Color.FromArgb(alpha, 255, 255, 255);
+                int x = random.Next(200);
+                int y = random.Next(200);
+                int alpha = random.Next(4, 14);
+                Color color = random.Next(3) == 0
+                    ? Color.FromArgb(alpha, 255, 255, 255)
+                    : Color.FromArgb(alpha, 0, 0, 0);
                 bmp.SetPixel(x, y, color);
             }
         }
 
         return bmp;
+    }
+
+    /// <summary>Светлая карточка со срезанными углами и тёмной обводкой.</summary>
+    public static GraphicsPath CardPath(Rectangle rect, int cut)
+    {
+        var path = new GraphicsPath();
+        path.AddPolygon(new[]
+        {
+            new Point(rect.Left + cut, rect.Top),
+            new Point(rect.Right - 1, rect.Top),
+            new Point(rect.Right - 1, rect.Bottom - 1 - cut),
+            new Point(rect.Right - 1 - cut, rect.Bottom - 1),
+            new Point(rect.Left, rect.Bottom - 1),
+            new Point(rect.Left, rect.Top + cut)
+        });
+        return path;
     }
 }
