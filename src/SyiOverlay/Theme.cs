@@ -9,21 +9,25 @@ namespace SyiOverlay;
 internal static class Theme
 {
     // NERV-терминал: тёмный корпус, светлые карточки, красный акцент
-    public static readonly Color Shell = Color.FromArgb(15, 23, 38);
-    public static readonly Color Shell2 = Color.FromArgb(23, 36, 58);
-    public static readonly Color Card = Color.FromArgb(216, 221, 234);
+    // токены из дизайн-ревью (§4)
+    public static readonly Color Shell = Color.FromArgb(11, 16, 32);      // bg-0
+    public static readonly Color Shell2 = Color.FromArgb(19, 26, 46);      // bg-1
+    public static readonly Color Surface = Color.FromArgb(27, 36, 68);     // surface
+    public static readonly Color Border = Color.FromArgb(42, 53, 88);      // border
+    public static readonly Color Card = Color.FromArgb(232, 236, 245);     // text-primary на bg-1
+    public static readonly Color Ok = Color.FromArgb(61, 220, 151);        // success
     public static readonly Color Paper = Card;
     public static readonly Color Bg = Shell;
     public static readonly Color CardHeader = Color.FromArgb(198, 205, 222);
-    public static readonly Color Ink = Color.FromArgb(11, 18, 32);
-    public static readonly Color Muted = Color.FromArgb(59, 70, 96);
-    public static readonly Color Faint = Color.FromArgb(98, 108, 138);
+    public static readonly Color Ink = Color.FromArgb(15, 23, 42);
+    public static readonly Color Muted = Color.FromArgb(74, 86, 118);      // ~5.2:1 на Card
+    public static readonly Color Faint = Color.FromArgb(96, 108, 138);     // ~4.6:1 на Card
     public static readonly Color Line = Color.FromArgb(152, 162, 190);
     public static readonly Color LineSoft = Color.FromArgb(185, 193, 212);
-    public static readonly Color Red = Color.FromArgb(176, 27, 42);
-    public static readonly Color RedBright = Color.FromArgb(214, 44, 60);
-    public static readonly Color White = Color.FromArgb(244, 246, 252);
-    public static readonly Color ShellMuted = Color.FromArgb(178, 189, 214);
+    public static readonly Color Red = Color.FromArgb(224, 52, 68);        // accent NERV (#E0344F)
+    public static readonly Color RedBright = Color.FromArgb(240, 90, 104);
+    public static readonly Color White = Color.FromArgb(232, 236, 245);
+    public static readonly Color ShellMuted = Color.FromArgb(167, 176, 200); // ~7.5:1 на Shell
     public static readonly Color ShellLine = Color.FromArgb(58, 76, 108);
     public static readonly Color Blue = Color.FromArgb(71, 99, 155);
     public static readonly Color Selection = Color.FromArgb(186, 193, 219);

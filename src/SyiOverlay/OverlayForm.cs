@@ -234,7 +234,7 @@ private bool _settingsHover;
 
         _emptyLabel = new Label
         {
-            Text = "ничего не найдено\r\nизмените запрос или категорию",
+            Text = "Ничего не найдено\r\nПопробуйте описание: «взрыв», «пушка» — или очистите поиск",
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleCenter,
             BackColor = Theme.Card,
@@ -552,7 +552,7 @@ private bool _settingsHover;
 
         string status = string.IsNullOrEmpty(_statusText) ? "ЦЕЛЬ — НЕ НАЙДЕНА" : _statusText;
         int statusWidth = Theme.MeasureSpaced(g, status, Theme.SmallFont, 1f);
-        Theme.DrawSpaced(g, status, Theme.SmallFont, _statusError ? Theme.RedBright : Theme.White,
+        Theme.DrawSpaced(g, status, Theme.SmallFont, _statusError ? Theme.RedBright : Theme.Ok,
             _footer.Width - Metrics.P(16) - statusWidth, Metrics.P(9), 1f);
 
         string count = _itemCount == _all.Count ? _all.Count.ToString() : $"{_itemCount}/{_all.Count}";
@@ -881,7 +881,7 @@ private bool _settingsHover;
                 Native.PressEnter();
             }
 
-            string how = inserted ? "вставлено" : (pasted ? "через буфер" : "не удалось");
+            string how = inserted ? "вставлено" : (pasted ? "вставлено через буфер" : "ошибка буфера");
             SetStatus($"{entry.Word} → {how} · {_lastTargetName}", !pasted);
 
             if (pasted && AnimationsOn)
@@ -1320,10 +1320,10 @@ private bool _settingsHover;
             await Task.Delay(400);
             bool ok = Native.PasteText("nuke tank 123");
             _setStatus.Text = ok ? "ввод через буфер работает" : "не удалось вставить текст";
-            _setStatus.ForeColor = ok ? Theme.Muted : Theme.Red;
+            _setStatus.ForeColor = ok ? Theme.Ok : Theme.Red;
         };
 
-        var reset = MakeOutlineButton("СБРОСИТЬ ИЗБРАННОЕ", Metrics.P(210));
+        var reset = MakeDestructiveButton("СБРОСИТЬ ИЗБРАННОЕ", Metrics.P(210));
         reset.Click += (_, _) =>
         {
             _settings.Favorites.Clear();
@@ -1379,6 +1379,24 @@ private bool _settingsHover;
         };
 
         Controls.Add(_settingsPanel);
+    }
+
+    private static Button MakeDestructiveButton(string text, int width)
+    {
+        var b = new Button
+        {
+            Text = text,
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Theme.Card,
+            ForeColor = Theme.Red,
+            Font = Theme.SmallBold,
+            Cursor = Cursors.Hand,
+            Size = new Size(width, Metrics.P(32))
+        };
+        b.FlatAppearance.BorderSize = 1;
+        b.FlatAppearance.BorderColor = Theme.Red;
+        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(250, 225, 228);
+        return b;
     }
 
     private static Button MakeOutlineButton(string text, int width)
@@ -1437,12 +1455,12 @@ private bool _settingsHover;
             g.DrawLine(pen, Metrics.P(36), Metrics.P(116), width - Metrics.P(36), Metrics.P(116));
         }
 
-        DrawSection(g, "ПОВЕДЕНИЕ", "行動", _setPreOpenChat.Top - Metrics.P(24));
-        DrawSection(g, "ЗАДЕРЖКА ПЕРЕД ENTER, МС", "遅延", _setDelay.Top - Metrics.P(22));
-        DrawSection(g, "ПРОВЕРКА ВВОДА", "記録", _setTestBox.Top - Metrics.P(24));
+        DrawSection(g, "ПОВЕДЕНИЕ", _setPreOpenChat.Top - Metrics.P(24));
+        DrawSection(g, "ЗАДЕРЖКА ПЕРЕД ENTER, МС", _setDelay.Top - Metrics.P(22));
+        DrawSection(g, "ПРОВЕРКА ВВОДА", _setTestBox.Top - Metrics.P(24));
 
         int inputTop = _setStatus.Top + Metrics.P(30);
-        DrawSection(g, "ВВОД", "入力", inputTop);
+        DrawSection(g, "ВВОД", inputTop);
 
         using (var rule = new Pen(Theme.Line))
         {
@@ -1460,23 +1478,20 @@ private bool _settingsHover;
 
         if (_reiBody != null && width >= Metrics.P(540))
         {
-            int bodyHeight = Metrics.P(230);
+            int bodyHeight = Metrics.P(190);
             int bodyWidth = (int)(bodyHeight * (_reiBody.Width / (float)_reiBody.Height));
             var bodyRect = new Rectangle(width - bodyWidth - Metrics.P(14), height - bodyHeight - Metrics.P(52), bodyWidth, bodyHeight);
 
             using var attributes = new System.Drawing.Imaging.ImageAttributes();
-            var matrix = new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.16f };
+            var matrix = new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.10f };
             attributes.SetColorMatrix(matrix);
             g.DrawImage(_reiBody, bodyRect, 0, 0, _reiBody.Width, _reiBody.Height, GraphicsUnit.Pixel, attributes);
         }
     }
-    private static void DrawSection(Graphics g, string text, string jp, int y)
+    private static void DrawSection(Graphics g, string text, int y)
     {
         Ornaments.DrawIcon(g, IconKind.Diamond, new Rectangle(Metrics.P(36), y + Metrics.P(4), Metrics.P(6), Metrics.P(6)), Theme.Red);
-        Theme.DrawSpaced(g, text, Theme.SmallBold, Theme.Muted, Metrics.P(50), y, 1.5f);
-        int textWidth = Theme.MeasureSpaced(g, text, Theme.SmallBold, 1.5f);
-        TextRenderer.DrawText(g, jp, Theme.JapanSmall, new Point(Metrics.P(50) + textWidth + Metrics.P(12), y - Metrics.P(1)),
-            Theme.Faint, TextFormatFlags.NoPrefix);
+        Theme.DrawSpaced(g, text, Theme.SmallBold, Theme.Muted, Metrics.P(50), y, 1.2f);
     }
 
     private void ShowSettings(bool on)
