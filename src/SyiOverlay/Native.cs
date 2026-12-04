@@ -14,6 +14,8 @@ internal static class Native
     public const int SW_RESTORE = 9;
     public const int SW_SHOWNOACTIVATE = 4;
 
+    public const ulong EF_INSERT = 0x0010;
+    public const ulong EF_MARQUEE = 0x4000;
     public static readonly IntPtr HWND_TOPMOST = new(-1);
     public static readonly IntPtr HWND_NOTOPMOST = new(-2);
     public const uint MOD_NOREPEAT = 0x4000;
@@ -250,35 +252,180 @@ internal static class Native
         return SendInput(1, new[] { input }, Marshal.SizeOf<INPUT>()) == 1;
     }
 
-    /// <summary>Кладёт текст в буфер и вставляет через Ctrl+V — надёжный путь для чата Roblox.</summary>
-    public static bool PasteText(string text)
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, string lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SendMessageI(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    private const uint WM_SETTEXT = 0x000C;
+    private const uint EM_SETREADONLY = 0x00CF;
+    private const uint EM_SETSEL = 0x00B1;
+
+    [DllImport("user32.dll")]
+    private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+
+    private delegate bool EnumChildProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumChildWindows(IntPtr hWndParent, EnumChildProc lpEnumFunc, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool GetGUIThreadInfo(int idThread, ref GUITHREADINFO lpgui);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct GUITHREADINFO
     {
-        string? old = null;
+        public int cbSize;
+        public int flags;
+        public IntPtr hwndActive;
+        public IntPtr hwndFocus;
+        public IntPtr hwndCapture;
+        public IntPtr hwndMenuOwner;
+        public IntPtr hwndMoveSize;
+        public IntPtr hwndCaret;
+        public RECT rcCaret;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    /// <summary>Находит видимое поле ввода в окне-цели (чат Roblox).</summary>
+    public static IntPtr FindFocusedEdit(IntPtr target)
+    {
+        if (target == IntPtr.Zero) return IntPtr.Zero;
+
+        int thread = (int)GetWindowThreadProcessId(target, out _);
+        var info = new GUITHREADINFO { cbSize = Marshal.SizeOf<GUITHREADINFO>() };
+        if (GetGUIThreadInfo(thread, ref info) && info.hwndFocus != IntPtr.Zero)
+        {
+            var cls = new System.Text.StringBuilder(128);
+            GetClassName(info.hwndFocus, cls, cls.Capacity);
+            string name = cls.ToString();
+            if (name.Contains("Edit", StringComparison.OrdinalIgnoreCase) || name.Contains("Text", StringComparison.OrdinalIgnoreCase))
+            {
+                return info.hwndFocus;
+            }
+        }
+
+        IntPtr found = IntPtr.Zero;
+        EnumChildWindows(target, (h, _) =>
+        {
+            var cls = new System.Text.StringBuilder(128);
+            GetClassName(h, cls, cls.Capacity);
+            string name = cls.ToString();
+            if (!name.Contains("Edit", StringComparison.OrdinalIgnoreCase)) return true;
+            if (!IsWindowVisible(h)) return true;
+            found = h;
+            return false;
+        }, IntPtr.Zero);
+
+        return found;
+    }
+
+    /// <summary>Кладёт слово прямо в поле ввода игры, не трогая буфер обмена.</summary>
+    public static bool SetEditText(IntPtr edit, string text)
+    {
+        if (edit == IntPtr.Zero) return false;
+
+        SendMessage(edit, EM_SETREADONLY, IntPtr.Zero, null!);
+        SendMessage(edit, WM_SETTEXT, IntPtr.Zero, text);
+        SendMessageI(edit, EM_SETSEL, (IntPtr)text.Length, (IntPtr)text.Length);
+        return true;
+    }
+
+    /// <summary>Низкоуровневая вставка: кладёт текст в буфер, ждёт, шлёт Ctrl+V, возвращает прежний буфер.</summary>
+    public static bool PasteText(string text, bool restoreClipboard = true)
+    {
+        IDataObject? old = null;
         try
         {
-            if (Clipboard.ContainsText()) old = Clipboard.GetText();
-            Clipboard.SetText(text);
+            if (Clipboard.ContainsText() || Clipboard.ContainsImage() || Clipboard.ContainsFileDropList())
+            {
+                old = Clipboard.GetDataObject();
+            }
+
+            var data = new DataObject();
+            data.SetData(DataFormats.UnicodeText, text);
+            Clipboard.SetDataObject(data, true, 6, 60);
         }
         catch
         {
             return false;
         }
 
-        Thread.Sleep(80);
-        SendVk(VK_CONTROL, false);
-        SendVk(VK_V, false);
+        Thread.Sleep(50);
+
+        bool sent = SendVk(VK_CONTROL, false) & SendVk(VK_V, false);
         SendVk(VK_V, true);
         SendVk(VK_CONTROL, true);
-        Thread.Sleep(200);
+        Thread.Sleep(150);
 
-        if (old != null)
+        if (restoreClipboard && old != null)
         {
-            try { Clipboard.SetText(old); } catch { }
+            try
+            {
+                Clipboard.SetDataObject(old, true, 6, 40);
+            }
+            catch
+            {
+                // буфер могли занять после восстановления — не критично
+            }
         }
 
-        return true;
+        return sent;
     }
 
+    /// <summary>Асинхронный вариант: не блокирует UI-поток.</summary>
+    public static async System.Threading.Tasks.Task<bool> PasteTextAsync(string text, bool restoreClipboard = true)
+    {
+        IDataObject? old = null;
+        try
+        {
+            if (Clipboard.ContainsText() || Clipboard.ContainsImage() || Clipboard.ContainsFileDropList())
+            {
+                old = Clipboard.GetDataObject();
+            }
+
+            var data = new DataObject();
+            data.SetData(DataFormats.UnicodeText, text);
+            Clipboard.SetDataObject(data, true, 6, 60);
+        }
+        catch
+        {
+            return false;
+        }
+
+        await System.Threading.Tasks.Task.Delay(50).ConfigureAwait(true);
+
+        bool sent = SendVk(VK_CONTROL, false) & SendVk(VK_V, false);
+        SendVk(VK_V, true);
+        SendVk(VK_CONTROL, true);
+        await System.Threading.Tasks.Task.Delay(150).ConfigureAwait(true);
+
+        if (restoreClipboard && old != null)
+        {
+            try
+            {
+                Clipboard.SetDataObject(old, true, 6, 30);
+            }
+            catch
+            {
+            }
+        }
+
+        return sent;
+    }
     private static bool SendUnicode(char c, bool keyUp)
     {
         var input = new INPUT { type = INPUT_KEYBOARD };

@@ -877,24 +877,29 @@ private bool _settingsHover;
             }
 
             Native.ForceForeground(target);
-            await Task.Delay(220);
+            await Task.Delay(200);
 
             if (_settings.PreOpenChat)
             {
                 Native.PressEnter();
-                await Task.Delay(240);
+                await Task.Delay(220);
             }
 
             string text = (_settings.PrefixSlash ? "/" : string.Empty) + entry.Word;
-            bool pasted = Native.PasteText(text);
 
-            if (_settings.SendEnter)
+            // 1) быстрый путь: нашли поле ввода игры — пишем прямо в него, буфер не трогаем
+            IntPtr edit = Native.FindFocusedEdit(target);
+            bool inserted = edit != IntPtr.Zero && Native.SetEditText(edit, text);
+
+            // 2) запасной путь: вставка через буфер обмена
+            bool pasted = inserted || await Native.PasteTextAsync(text, true);
             {
                 await Task.Delay(Math.Max(80, _settings.CharDelayMs));
                 Native.PressEnter();
             }
 
-            SetStatus(pasted ? $"→ {entry.Word} · {_lastTargetName}" : "буфер занят другой программой", !pasted);
+            string how = inserted ? "вставлено" : (pasted ? "через буфер" : "не удалось");
+            SetStatus($"{entry.Word} → {how} · {_lastTargetName}", !pasted);
 
             if (pasted && AnimationsOn)
             {
@@ -1165,40 +1170,50 @@ private bool _settingsHover;
     {
         if (_compact == on || _compactPanel == null) return;
 
+        _compactAnimating = false;
         _compact = on;
-        _fxFlash = AnimationsOn ? 1 : 0;
+
+        var work = Screen.FromControl(this).WorkingArea;
+        int targetW = Metrics.P(470);
+        int targetH = Metrics.P(84);
+        var compactLocation = new Point(
+            work.Left + Math.Max(0, (work.Width - targetW) / 2),
+            work.Top + Math.Max(0, work.Height / 4));
 
         if (on)
         {
-            _settingsPanel.Visible = false;
             _normalBounds = Bounds;
+            _settingsPanel.Visible = false;
+
+            // переключаем содержимое заранее: анимируется только рамка окна
             HideMain();
             _compactPanel.Visible = true;
+            _compactPanel.Invalidate();
             MinimumSize = Size.Empty;
-
-            var work = Screen.FromControl(this).WorkingArea;
-            int w = Metrics.P(470);
-            int h = Metrics.P(84);
-            var target = new Point(
-                work.Left + Math.Max(0, (work.Width - w) / 2),
-                work.Top + Math.Max(0, work.Height / 4));
 
             LayoutCompact();
             _compactSearch.Clear();
             UpdateCompactMatches();
-            ForceTopMost();
-            RaiseOverlay();
-            Activate();
-            _compactSearch.Focus();
 
             if (AnimationsOn)
             {
-                StartCompactAnimation(target, new Size(w, h));
+                _compactFromLocation = Location;
+                _compactFromSize = Size;
+                _compactToLocation = compactLocation;
+                _compactToSize = new Size(targetW, targetH);
+                _compactProgress = 0;
+                _compactAnimating = true;
+                _fxTimer.Interval = 16;
             }
             else
             {
-                Bounds = new Rectangle(target, new Size(w, h));
+                Bounds = new Rectangle(compactLocation, new Size(targetW, targetH));
             }
+
+            ForceTopMost();
+            _compactPanel.Invalidate();
+            Activate();
+            _compactSearch.Focus();
         }
         else
         {
@@ -1208,17 +1223,23 @@ private bool _settingsHover;
 
             _compactPanel.Visible = false;
             ShowMain();
-            ForceTopMost();
+            RepaintAll();
 
             if (AnimationsOn)
             {
-                StartCompactAnimation(_normalBounds.Location, _normalBounds.Size);
+                _compactFromLocation = Location;
+                _compactFromSize = Size;
+                _compactToLocation = _normalBounds.Location;
+                _compactToSize = _normalBounds.Size;
+                _compactProgress = 0;
+                _compactAnimating = true;
+                _fxTimer.Interval = 16;
             }
             else
             {
                 Bounds = _normalBounds;
                 MinimumSize = new Size(Metrics.P(520), Metrics.P(680));
-                RaiseOverlay();
+                ForceTopMost();
             }
         }
     }
@@ -1235,8 +1256,7 @@ private bool _settingsHover;
         {
             Bounds = _normalBounds;
             MinimumSize = new Size(Metrics.P(520), Metrics.P(680));
-            RaiseOverlay();
-            RepaintAll();
+            ForceTopMost();
         }
     }
     private void HideMain()
